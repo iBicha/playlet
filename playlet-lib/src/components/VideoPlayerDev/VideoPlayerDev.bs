@@ -8,6 +8,7 @@ import "pkg:/components/VideoPlayerDev/ErrorDialogController.bs"
 import "pkg:/components/VideoPlayerDev/PlaybackTelemetry.bs"
 import "pkg:/components/VideoPlayerDev/PlayerCoordinatorLogic.bs"
 import "pkg:/components/VideoPlayerDev/SponsorBlockController.bs"
+import "pkg:/components/VideoPlayerDev/SubtitleController.bs"
 import "pkg:/components/VideoPlayerDev/TransportController.bs"
 import "pkg:/components/VideoPlayerDev/VideoNode.bs"
 import "pkg:/components/VideoQueue/VideoQueueUtils.bs"
@@ -62,6 +63,15 @@ function Initialize()
     m.ignoreNextFinished = false ' a retry replay -> swallow the next "finished" edge
     m.videoPlayedSuccessfully = false ' true once the stream has actually played (gates error-retry)
 
+    ' Subtitles/CC: the loaded video's tracks, the coordinator-owned menu state, and whether captions
+    ' are currently enabled (drives the CC button's icon).
+    m.subtitleTracks = []
+    m.subtitleMenuItems = []
+    m.subtitleMenuOpen = false
+    m.subtitleMenuFocusedIndex = 0
+    m.subtitleEnabled = false
+    m.systemCaptionMode = GetSystemCaptionMode()
+
     m.chromeMode = ChromeMode.Hidden
     m.liveBadgeHoldActive = false ' the "● LIVE" reveal hold is running
     m.firstFrameSeen = false
@@ -94,6 +104,7 @@ function Initialize()
     m.largePause = m.top.findNode("largePause")
     m.buttonRow = m.top.findNode("buttonRow")
     m.fullScreenHint = m.top.findNode("fullScreenHint")
+    m.subtitleMenu = m.top.findNode("subtitleMenu")
 
     m.autoHide = m.top.findNode("autoHide")
     m.transportTimer = m.top.findNode("transportTimer")
@@ -325,6 +336,12 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    ' The subtitles menu is modal: it owns every key while open so OK/Up/Down/Back can't leak into
+    ' SponsorBlock, the transport, or the close ladder.
+    if m.subtitleMenuOpen
+        return HandleSubtitleMenuKey(key, press)
+    end if
+
     ' The SponsorBlock manual-skip notice outranks the focus tiers: while it is armed and on screen, OK does
     ' what the notice says (skip) no matter which tier holds focus, and Back dismisses the notice (the escape
     ' hatch for "I don't want to skip") instead of acting on the player.
@@ -552,6 +569,8 @@ function ActivateButton(index as integer) as void
     else if index = PlayerCoordinatorLogic.PlayerButton.Minimize
         MinimizeReset()
         VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+    else if index = PlayerCoordinatorLogic.PlayerButton.Subtitles
+        OpenSubtitleMenu()
     end if
     SyncFocus()
 end function
@@ -565,6 +584,7 @@ function SyncFocus() as void
     m.buttonRow.rowFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons)
     m.buttonRow.focusedIndex = m.focusedButton
     m.buttonRow.playing = (m.top.state = VideoState.Playing)
+    m.buttonRow.subtitlesOn = m.subtitleEnabled
     m.trickPlayBar.focused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar)
 end function
 
@@ -712,6 +732,10 @@ function ArmAutoHide() as void
 end function
 
 function OnAutoHideFire() as void
+    ' never hide the chrome out from under the modal subtitles menu.
+    if m.subtitleMenuOpen
+        return
+    end if
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
     if m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
@@ -754,6 +778,9 @@ function OnVideoState(event as object) as void
             m.firstFrameSeen = true
             m.transport.OnReady()
             m.spinner.mode = SpinMode.Off
+            ' Re-apply once the device has accepted the content: Roku can ignore an earlier subtitleTrack
+            ' write until the metadata/manifest is parsed, so this is the reliable point to select the track.
+            ApplySubtitlePreference()
             LogInfo("first frame: ready=true, loading overlay off")
         end if
         ' reaching "playing" means any in-flight play-through seek has landed. Clear the settling flag before
@@ -853,6 +880,7 @@ function OnVideoError() as void
         m.transport.ResetTransport()
         ApplyTransport()
     end if
+    CloseSubtitleMenu(false)
     content = m.top.content
     errorInfo = m.top.errorInfo
     errorData = GetPlayerErrorData(content.videoId, errorInfo)
@@ -992,6 +1020,10 @@ function OnFullScreenChange() as void
     end if
     fullscreen = m.container.fullscreen
     LogDebug("fullscreen ->", fullscreen)
+    ' a menu cannot survive the player shrinking to PiP (no UI in the PiP window).
+    if not fullscreen
+        CloseSubtitleMenu()
+    end if
     ' the SponsorBlock notification rides with the player: hidden while minimized, shown when full.
     m.sponsorblock.SetVisible(fullscreen)
     ' after a PiP restore the OS leaves captions blank while enableUI=false (resizing alone doesn't); suppress on minimize, release on restore to re-engage them.
@@ -1085,10 +1117,249 @@ function OnSetSeek(event as object) as void
 end function
 
 '===============================================================================
+' Subtitles/CC
+'===============================================================================
+' Roku picks a subtitle track but leaves visibility to the global caption mode. The app exposes an
+' explicit menu so captions work without requiring the TV's Accessibility setting to already be on:
+' selecting a track writes subtitleTrack + globalCaptionMode=On, and the language is remembered.
+' `system` (the default preference) leaves Roku in charge.
+
+function GetSystemCaptionMode() as string
+    mode = "Off"
+    deviceInfo = CreateObject("roDeviceInfo")
+    if deviceInfo <> invalid
+        value = deviceInfo.GetCaptionsMode()
+        if IsString(value)
+            mode = value
+        end if
+    end if
+    return mode
+end function
+
+function IsSystemCaptionsOn(mode as string) as boolean
+    return not StringUtils.IsNullOrEmpty(mode) and LCase(mode) <> "off"
+end function
+
+function GetSubtitlePreference() as string
+    preference = SubtitleController.PREF_SYSTEM
+    preferences = m.preferences
+    if preferences <> invalid and preferences.hasField("playback.subtitles")
+        value = ValidString(preferences["playback.subtitles"])
+        if not StringUtils.IsNullOrEmpty(value)
+            preference = LCase(value.Trim())
+        end if
+    end if
+    return preference
+end function
+
+function SetSubtitlePreference(preference as string) as void
+    preferences = m.preferences
+    if preferences <> invalid and preferences.hasField("playback.subtitles")
+        preferences["playback.subtitles"] = preference
+    end if
+end function
+
+' Content ready: capture this video's tracks and apply the remembered preference before playback.
+function RefreshSubtitles(content as object) as void
+    tracks = []
+    if content <> invalid
+        tracks = SubtitleController.NormalizeTracks(content.SubtitleTracks)
+    end if
+
+    m.subtitleTracks = tracks
+    m.systemCaptionMode = GetSystemCaptionMode()
+    ApplySubtitlePreference()
+
+    LogInfo("Subtitles tracks:", tracks.Count(), "preference:", GetSubtitlePreference(), "systemMode:", m.systemCaptionMode)
+end function
+
+function ApplySubtitlePreference() as void
+    preference = GetSubtitlePreference()
+
+    if preference = SubtitleController.PREF_OFF
+        m.subtitleEnabled = false
+        m.top.globalCaptionMode = "Off"
+    else if SubtitleController.IsExplicitPreference(preference)
+        if m.subtitleTracks.Count() > 0
+            index = SubtitleController.ResolveTrackOrFirst(m.subtitleTracks, preference)
+            track = m.subtitleTracks[index]
+            m.top.subtitleTrack = track.TrackName
+            m.top.globalCaptionMode = "On"
+            m.subtitleEnabled = true
+        else
+            m.subtitleEnabled = false
+        end if
+    else
+        ' system: leave subtitleTrack/globalCaptionMode untouched and let Roku decide.
+        m.subtitleEnabled = IsSystemCaptionsOn(m.systemCaptionMode)
+    end if
+
+    SyncFocus()
+end function
+
+' Track index represented by the current state, or -1 for Off.
+function SelectedSubtitleTrackIndex() as integer
+    if m.subtitleTracks.Count() = 0
+        return -1
+    end if
+
+    preference = GetSubtitlePreference()
+    if preference = SubtitleController.PREF_OFF
+        return -1
+    end if
+
+    if SubtitleController.IsExplicitPreference(preference)
+        index = SubtitleController.ResolveTrackIndex(m.subtitleTracks, preference)
+        if index < 0
+            ' The remembered language is not offered here: ApplySubtitlePreference picks the first track.
+            return 0
+        end if
+        return index
+    end if
+
+    if IsSystemCaptionsOn(m.systemCaptionMode)
+        return SubtitleController.ResolveCurrentTrackIndex(m.subtitleTracks, m.top.currentSubtitleTrack)
+    end if
+
+    return -1
+end function
+
+function OpenSubtitleMenu() as void
+    if m.onCloseCalled or not m.container.fullscreen
+        return
+    end if
+
+    m.systemCaptionMode = GetSystemCaptionMode()
+    selectedIndex = SelectedSubtitleTrackIndex()
+
+    if m.subtitleTracks.Count() = 0
+        m.subtitleMenuItems = []
+        m.subtitleMenuFocusedIndex = 0
+    else
+        m.subtitleMenuItems = SubtitleController.BuildMenuItems(m.subtitleTracks, selectedIndex, Tr(Locale.VideoPlayer.SubtitlesOff))
+        m.subtitleMenuFocusedIndex = selectedIndex + 1
+    end if
+
+    if m.subtitleMenuFocusedIndex < 0
+        m.subtitleMenuFocusedIndex = 0
+    end if
+
+    m.subtitleMenu.title = Tr(Locale.VideoPlayer.Subtitles)
+    m.subtitleMenu.emptyMessage = Tr(Locale.VideoPlayer.NoSubtitles)
+    m.subtitleMenu.options = m.subtitleMenuItems
+    m.subtitleMenu.focusedIndex = m.subtitleMenuFocusedIndex
+    m.subtitleMenu.visible = true
+
+    m.subtitleMenuOpen = true
+    ' The OS draws captions above the SceneGraph tree; suppress them while our panel is on screen.
+    m.top.suppressCaptions = true
+    m.autoHide.control = "stop"
+    HideChromeNow()
+    LogDebug("subtitle menu open: tracks=", m.subtitleTracks.Count(), "selected=", selectedIndex)
+end function
+
+function CloseSubtitleMenu(revealChrome = true as boolean) as void
+    if not m.subtitleMenuOpen
+        return
+    end if
+
+    m.subtitleMenuOpen = false
+    if m.subtitleMenu <> invalid
+        m.subtitleMenu.visible = false
+    end if
+
+    m.top.suppressCaptions = not m.container.fullscreen
+    if revealChrome and m.container.fullscreen
+        ShowChrome()
+    end if
+    SyncFocus()
+end function
+
+function HandleSubtitleMenuKey(key as string, press as boolean) as boolean
+    if not press
+        return true
+    end if
+
+    count = m.subtitleMenuItems.Count()
+
+    if key = RemoteKeys.Up
+        if count > 0 and m.subtitleMenuFocusedIndex > 0
+            m.subtitleMenuFocusedIndex -= 1
+            m.subtitleMenu.focusedIndex = m.subtitleMenuFocusedIndex
+        end if
+        return true
+    end if
+
+    if key = RemoteKeys.Down
+        if count > 0 and m.subtitleMenuFocusedIndex < count - 1
+            m.subtitleMenuFocusedIndex += 1
+            m.subtitleMenu.focusedIndex = m.subtitleMenuFocusedIndex
+        end if
+        return true
+    end if
+
+    if key = RemoteKeys.Ok
+        if count > 0
+            ApplySubtitleSelection(m.subtitleMenuFocusedIndex)
+        end if
+        CloseSubtitleMenu()
+        return true
+    end if
+
+    if key = RemoteKeys.Back or key = RemoteKeys.Options
+        CloseSubtitleMenu()
+        return true
+    end if
+
+    ' Modal: swallow Left/Right/Play/Pause/etc. so they cannot scrub or close the player behind the menu.
+    return true
+end function
+
+' Row 0 is Off; rows 1..N map to tracks 0..N-1.
+function ApplySubtitleSelection(itemIndex as integer) as void
+    if itemIndex <= 0
+        SetSubtitlePreference(SubtitleController.PREF_OFF)
+        m.top.globalCaptionMode = "Off"
+        m.subtitleEnabled = false
+        SyncFocus()
+        LogInfo("Subtitles: Off")
+        return
+    end if
+
+    trackIndex = itemIndex - 1
+    if trackIndex < 0 or trackIndex >= m.subtitleTracks.Count()
+        return
+    end if
+
+    track = m.subtitleTracks[trackIndex]
+    m.top.subtitleTrack = track.TrackName
+    m.top.globalCaptionMode = "On"
+    m.subtitleEnabled = true
+
+    preference = SubtitleController.PreferenceForTrack(track)
+    if not StringUtils.IsNullOrEmpty(preference)
+        SetSubtitlePreference(preference)
+    end if
+    SyncFocus()
+    LogInfo("Subtitles:", track.Description, "language:", preference)
+end function
+
+'===============================================================================
 ' Content load, initial seek, previous-player handoff, close.
 '===============================================================================
 function PlayWithContent(contentNode as object)
     LogInfo("PlayWithContent videoId=", contentNode.videoId, " title=", contentNode.title)
+
+    ' A reused player must not carry the previous video's subtitle state (the queue normally replaces
+    ' the player, but PlayWithContent is the single content-load entry point).
+    if m.subtitleMenuOpen
+        CloseSubtitleMenu(false)
+    end if
+    m.subtitleTracks = []
+    m.subtitleMenuItems = []
+    m.subtitleMenuFocusedIndex = 0
+    m.subtitleEnabled = false
+
     videoContentNode = CreateObject("roSGNode", "ContentNode")
 
     if not StringUtils.IsNullOrEmpty(contentNode.videoId)
@@ -1219,6 +1490,7 @@ function OnVideoContentJobDone(event as object) as void
     end if
 
     UpdateOverlayMeta()
+    RefreshSubtitles(content)
     SeekToInitialPosition(content)
     PlayAfterPreviousPlayerHasStopped()
     MarkVideoWatched(content.videoId, metadata.playbackTrackingUrls, metadata.cpn)
@@ -1408,6 +1680,7 @@ end function
 ' EOF / close lifecycle.
 '-------------------------------------------------------------------------------
 function OnPlaybackFinished() as void
+    CloseSubtitleMenu(false)
     ' before PlayNext/ClosePlayer: either can close this player, and send its summary, synchronously.
     m.playbackTelemetry.OnFinished()
     LogDebug("playback finished -> PlayNext or close")
@@ -1489,6 +1762,12 @@ function OnClose() as void
     m.onCloseCalled = true
     m.top.previousPlayer = invalid
     m.playbackTelemetry.SendSummary()
+
+    ' the modal menu must not linger on a closed player (its coordinator state is inert after this).
+    m.subtitleMenuOpen = false
+    if m.subtitleMenu <> invalid
+        m.subtitleMenu.visible = false
+    end if
 
     ' A closed player must not react to anything anymore. The onCloseCalled guards already make the handlers
     ' no-ops; unobserving stops the traffic at the source — late device edges from the async stop, a stray

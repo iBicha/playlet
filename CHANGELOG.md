@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Subtitles/CC in the video player: a CC button opens a track picker, turns captions on/off, and remembers the selected language across videos.
+
+### Fixed
+
+- Subtitles not appearing unless the Roku TV's Accessibility caption mode was already on.
+
 ## [0.48.11] - 2026-11-21
 
 ### Fixed

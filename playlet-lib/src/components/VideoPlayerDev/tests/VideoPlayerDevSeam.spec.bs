@@ -25,6 +25,29 @@ namespace Tests
             return m.top.callFunc("TestSnapshot")
         end function
 
+        function SubtitleTracks() as object
+            return [{
+                Description: "English"
+                Language: "eng"
+                LanguageCode: "en"
+                TrackName: "https://captions.test/en.ttml"
+            }, {
+                Description: "Spanish"
+                Language: "spa"
+                LanguageCode: "es"
+                TrackName: "https://captions.test/es.ttml"
+            }]
+        end function
+
+        ' Reveal the HUD and focus the CC button, then activate it.
+        function OpenSubtitlesFromButton() as void
+            m.top.callFunc("TestKey", RemoteKeys.Up, true) ' reveal -> bar tier
+            m.top.callFunc("TestKey", RemoteKeys.Up, true) ' bar -> buttons tier
+            m.top.callFunc("TestKey", RemoteKeys.Right, true) ' play/pause -> minimize
+            m.top.callFunc("TestKey", RemoteKeys.Right, true) ' minimize -> subtitles
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+        end function
+
         @describe("device seam")
 
         @it("mock stands up the real coordinator (Init + OnNodeReady ran against the faked device)")
@@ -946,11 +969,12 @@ namespace Tests
             m.top.callFunc("TestKey", RemoteKeys.Up, true) ' bar -> buttons tier, play/pause (leftmost)
             m.top.callFunc("TestKey", RemoteKeys.Left, true) ' clamped at the left end
             m.assertEqual(m.Snap().nudgeCount, 1)
-            m.top.callFunc("TestKey", RemoteKeys.Right, true) ' -> minimize (rightmost)
+            m.top.callFunc("TestKey", RemoteKeys.Right, true) ' -> minimize
+            m.top.callFunc("TestKey", RemoteKeys.Right, true) ' -> subtitles (rightmost)
             m.top.callFunc("TestKey", RemoteKeys.Right, true) ' clamped at the right end
             snap = m.Snap()
             m.assertEqual(snap.nudgeCount, 2)
-            m.assertEqual(snap.focusedButton, 1, "the clamp held the highlight at the end")
+            m.assertEqual(snap.focusedButton, 2, "the clamp held the highlight at the end")
         end function
 
         ' Down at the bar tier (the bottom, and the default on reveal) is a no-op: consumed, no nudge.
@@ -1083,7 +1107,7 @@ namespace Tests
                 classified[name] = "controller"
             end for
             ' cached child nodes / timers / animations / reusable helpers (structure, not state).
-            for each name in ["chrome", "titleLabel", "secondaryTitleLabel", "clock", "bifDisplay", "trickPlayBar", "spinner", "largePause", "buttonRow", "fullScreenHint", "autoHide", "transportTimer", "liveBadgeHold", "liveEdgeClock", "fullScreenHintTimer", "chromeFadeIn", "chromeFadeOut", "minimize", "nowDateTime"]
+            for each name in ["chrome", "titleLabel", "secondaryTitleLabel", "clock", "bifDisplay", "trickPlayBar", "spinner", "largePause", "buttonRow", "fullScreenHint", "subtitleMenu", "autoHide", "transportTimer", "liveBadgeHold", "liveEdgeClock", "fullScreenHintTimer", "chromeFadeIn", "chromeFadeOut", "minimize", "nowDateTime"]
                 classified[name] = "node"
             end for
             ' in-flight job handles.
@@ -1091,12 +1115,16 @@ namespace Tests
                 classified[name] = "job"
             end for
             ' STATE AXES — discrete coordinator state; each needs its transitions covered by a seam test.
-            for each name in ["chromeMode", "focusTarget", "focusedButton", "armedTimerId"]
+            for each name in ["chromeMode", "focusTarget", "focusedButton", "armedTimerId", "subtitleMenuOpen", "subtitleMenuFocusedIndex", "subtitleEnabled"]
                 classified[name] = "axis"
             end for
             ' flags / scratch — one-shot latches and counters with a single consuming path.
             for each name in ["onCloseCalled", "ignoreNextFinished", "videoPlayedSuccessfully", "firstFrameSeen", "showFullScreenHint", "repauseAfterSeek", "loadingSetSeekMs", "watchTimeMarker", "reportWatchTime", "errorDialogNode", "lastCommitSeq", "lastFinishSeq", "liveAstSeconds", "liveFallbackEdgeMs", "liveFallbackAtSeconds", "liveBadgeHoldActive"]
                 classified[name] = "flag"
+            end for
+            ' content-derived subtitle data (rebuilt on every content load / menu open).
+            for each name in ["subtitleTracks", "subtitleMenuItems", "systemCaptionMode"]
+                classified[name] = "data"
             end for
             ' NOT coordinator state — node-scope + test-environment entries, pinned EXPLICITLY (no hidden
             ' filtering) so an unexpected newcomer (a Rooibos upgrade, a new library memo) fails this test and
@@ -1125,6 +1153,135 @@ namespace Tests
                     m.assertTrue(seen.DoesExist(name), "stale classified field '" + name + "' is no longer on the coordinator")
                 end if
             end for
+        end function
+
+        ' =========================================================================================
+        ' Subtitles/CC
+        ' =========================================================================================
+
+        @it("content-ready applies the remembered subtitle language and turns captions on")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+
+            snap = m.Snap()
+            m.assertEqual(snap.subtitleTrackCount, 2)
+            m.assertEqual(snap.subtitleTrack, "https://captions.test/en.ttml")
+            m.assertEqual(snap.globalCaptionMode, "On")
+            m.assertTrue(snap.subtitleEnabled)
+            m.assertEqual(snap.subtitlePreference, "en")
+        end function
+
+        @it("an Off preference disables captions and leaves the selected track available per Roku's docs")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "off")
+
+            snap = m.Snap()
+            m.assertEqual(snap.globalCaptionMode, "Off")
+            m.assertFalse(snap.subtitleEnabled)
+            m.assertEqual(snap.subtitleTrackCount, 2)
+        end function
+
+        @it("the system preference does not override Roku's caption mode or auto-selected track")
+        function _()
+            m.top.globalCaptionMode = "Instant replay"
+            m.top.subtitleTrack = "keep-this"
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "system")
+
+            snap = m.Snap()
+            m.assertEqual(snap.globalCaptionMode, "Instant replay")
+            m.assertEqual(snap.subtitleTrack, "keep-this")
+        end function
+
+        @it("the CC button opens the menu with Off + every track, focused on the remembered language")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+            m.OpenSubtitlesFromButton()
+
+            snap = m.Snap()
+            m.assertTrue(snap.subtitleMenuOpen)
+            m.assertTrue(snap.subtitleMenuVisible)
+            m.assertEqual(snap.subtitleMenuOptionCount, 3) ' Off + English + Spanish
+            m.assertEqual(snap.subtitleMenuFocusedIndex, 1) ' English (track index 0 -> item index 1)
+            m.assertTrue(snap.suppressCaptions, "captions are suppressed while the modal is up")
+            m.assertFalse(snap.chromeShown, "the HUD yields to the modal")
+            m.assertEqual(snap.autoHideControl, "stop")
+        end function
+
+        @it("choosing a language applies it, persists it, and closes the menu")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+            m.OpenSubtitlesFromButton()
+
+            m.top.callFunc("TestKey", RemoteKeys.Down, true) ' English -> Spanish
+            m.assertEqual(m.Snap().subtitleMenuFocusedIndex, 2)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+
+            snap = m.Snap()
+            m.assertEqual(snap.subtitleTrack, "https://captions.test/es.ttml")
+            m.assertEqual(snap.globalCaptionMode, "On")
+            m.assertEqual(snap.subtitlePreference, "es")
+            m.assertTrue(snap.subtitleEnabled)
+            m.assertFalse(snap.subtitleMenuOpen)
+            m.assertFalse(snap.subtitleMenuVisible)
+            m.assertFalse(snap.suppressCaptions, "closing releases the caption suppression")
+            m.assertTrue(snap.chromeShown, "the HUD comes back")
+        end function
+
+        @it("Back closes the menu without changing the saved preference or track")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+            m.OpenSubtitlesFromButton()
+
+            m.top.callFunc("TestKey", RemoteKeys.Down, true) ' move off the saved row
+            m.top.callFunc("TestKey", RemoteKeys.Back, true)
+
+            snap = m.Snap()
+            m.assertFalse(snap.subtitleMenuOpen)
+            m.assertEqual(snap.subtitlePreference, "en")
+            m.assertEqual(snap.subtitleTrack, "https://captions.test/en.ttml")
+        end function
+
+        @it("choosing Off disables captions and persists the Off preference")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+            m.OpenSubtitlesFromButton()
+
+            m.top.callFunc("TestKey", RemoteKeys.Up, true) ' English -> Off
+            m.assertEqual(m.Snap().subtitleMenuFocusedIndex, 0)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+
+            snap = m.Snap()
+            m.assertEqual(snap.globalCaptionMode, "Off")
+            m.assertFalse(snap.subtitleEnabled)
+            m.assertEqual(snap.subtitlePreference, "off")
+            m.assertFalse(snap.subtitleMenuOpen)
+        end function
+
+        @it("a video without subtitles opens the empty menu and OK/Back both close it")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", [], "en")
+            m.top.callFunc("TestOpenSubtitleMenu")
+
+            snap = m.Snap()
+            m.assertTrue(snap.subtitleMenuOpen)
+            m.assertEqual(snap.subtitleMenuOptionCount, 0)
+            m.assertEqual(snap.subtitleTrackCount, 0)
+
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertFalse(m.Snap().subtitleMenuOpen)
+        end function
+
+        @it("minimizing to PiP closes the subtitles menu")
+        function _()
+            m.top.callFunc("TestSeedSubtitles", m.SubtitleTracks(), "en")
+            m.OpenSubtitlesFromButton()
+            m.assertTrue(m.Snap().subtitleMenuOpen)
+
+            m.top.container.fullscreen = false
+            snap = m.Snap()
+            m.assertFalse(snap.subtitleMenuOpen)
+            m.assertFalse(snap.subtitleMenuVisible)
+            m.assertTrue(snap.suppressCaptions)
         end function
 
         ' PiP captions (regression: subtitles stopped after shrink->grow). With enableUI=false the OS leaves

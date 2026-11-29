@@ -466,48 +466,91 @@ function AddInstanceToUrlIfNeeded(url as dynamic, instance as string) as dynamic
 end function
 
 function SetCaptions(metadata as object, service as object, contentNode as object) as void
-    if metadata.captions.Count() = 0
+    captions = metadata.captions
+    if not IsArray(captions) or captions.Count() = 0
+        LogDebug("No captions in metadata")
         return
     end if
 
     isoLanguageList = StringUtils.ParseJsonSafe(ReadAsciiFile("libpkg:/config/ISO-639-1-to-ISO-639-2T.json5"))
     if not IsAssociativeArray(isoLanguageList)
-        LogError("Failed to load ISO-639 language map; skipping captions")
-        return
+        ' Still expose the tracks: Roku can match/display the raw language code, and dropping every
+        ' caption because a config file failed to load silently removes the whole feature.
+        LogWarn("Failed to load ISO-639 language map; using raw caption language codes")
+        isoLanguageList = {}
     end if
-    instance = service.GetInstance()
+    instance = ValidString(service.GetInstance())
 
     subtitleTracks = []
+    seenTrackNames = {}
 
-    for each caption in metadata.captions
-        code = caption.language_code
-        if StringUtils.IsNullOrEmpty(code)
+    for each caption in captions
+        if not IsAssociativeArray(caption)
             continue for
         end if
 
-        if code.InStr("-") <> -1
-            code = code.Split("-")[0]
-        end if
-
-        if code.len() = 2
-            if not isoLanguageList.DoesExist(code)
-                continue for
-            end if
-            code = isoLanguageList[code]
-        end if
-
         url = caption.url
+        if not IsString(url)
+            continue for
+        end if
+        url = url.Trim()
+        if StringUtils.IsNullOrEmpty(url)
+            continue for
+        end if
+
+        languageCode = caption.language_code
+        if not IsString(languageCode) or StringUtils.IsNullOrEmpty(languageCode)
+            continue for
+        end if
+        languageCode = LCase(languageCode.Trim())
+        ' Keep the full tag for the remembered-language preference (so zh-Hans and zh-Hant stay
+        ' distinct); the split code is what Roku's Language field/matching uses.
+        languageTag = languageCode
+        if languageCode.InStr("-") <> -1
+            languageCode = languageCode.Split("-")[0]
+        else if languageCode.InStr("_") <> -1
+            languageCode = languageCode.Split("_")[0]
+        end if
+        if StringUtils.IsNullOrEmpty(languageCode)
+            continue for
+        end if
+
+        language = languageCode
+        if languageCode.len() = 2 and isoLanguageList.DoesExist(languageCode)
+            language = isoLanguageList[languageCode]
+        end if
+
         if not url.StartsWith("http")
             url = instance + url
         end if
 
+        ' YouTube occasionally lists the same track under multiple labels (e.g. translated variants
+        ' that resolve to one URL). Keep one menu entry per URL.
+        if seenTrackNames.DoesExist(url)
+            continue for
+        end if
+        seenTrackNames[url] = true
+
+        label = caption.label
+        if not IsString(label) or StringUtils.IsNullOrEmpty(label)
+            label = language
+        end if
+
         subtitleTracks.Push({
-            Description: caption.label
-            Language: code
+            Description: label
+            Language: language
+            ' Stable key for the player's remembered-language preference (the full tag when YouTube
+            ' provides one, e.g. en-US or zh-Hans).
+            LanguageCode: languageTag
             TrackName: url
         })
     end for
 
+    if subtitleTracks.Count() = 0
+        return
+    end if
+
+    LogInfo("Captions available:", subtitleTracks.Count())
     contentNode.ClosedCaptions = True
     contentNode.SubtitleTracks = subtitleTracks
 end function

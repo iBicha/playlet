@@ -1,0 +1,138 @@
+' SubtitleController unit suite — the pure subtitle decisions in isolation: track normalization, the
+' remembered-language match, menu rows, and current-track matching. No node, no device.
+
+import "pkg:/components/VideoPlayerDev/SubtitleController.bs"
+
+namespace Tests
+
+    @suite
+    class SubtitleControllerTests extends Rooibos.BaseTestSuite
+
+        function Tracks() as object
+            return [{
+                Description: "English"
+                Language: "eng"
+                LanguageCode: "en"
+                TrackName: "https://captions.test/en.ttml"
+            }, {
+                Description: "Spanish (Latin America)"
+                Language: "spa"
+                LanguageCode: "es-419"
+                TrackName: "https://captions.test/es.ttml"
+            }, {
+                Description: "French"
+                Language: "fra"
+                LanguageCode: "fr"
+                TrackName: "https://captions.test/fr.ttml"
+            }]
+        end function
+
+        @describe("NormalizeTracks")
+
+        @it("keeps valid tracks and fills a missing label from the language")
+        function _()
+            tracks = SubtitleController.NormalizeTracks([{
+                Description: ""
+                Language: "eng"
+                LanguageCode: "en"
+                TrackName: "https://captions.test/en.ttml"
+            }])
+            m.assertEqual(tracks.Count(), 1)
+            m.assertEqual(tracks[0].Description, "eng")
+            m.assertEqual(tracks[0].LanguageCode, "en")
+        end function
+
+        @it("drops entries without a TrackName and tolerates a non-array input")
+        function _()
+            m.assertEqual(SubtitleController.NormalizeTracks(invalid).Count(), 0)
+            tracks = SubtitleController.NormalizeTracks([{ Description: "broken" }, { TrackName: "https://captions.test/ok.ttml" }])
+            m.assertEqual(tracks.Count(), 1)
+            m.assertEqual(tracks[0].TrackName, "https://captions.test/ok.ttml")
+        end function
+
+        @describe("PreferenceForTrack")
+
+        @it("prefers the 2-letter code, then the 3-letter language, then the label")
+        function _()
+            m.assertEqual(SubtitleController.PreferenceForTrack({ LanguageCode: "EN", Language: "eng", Description: "English" }), "en")
+            m.assertEqual(SubtitleController.PreferenceForTrack({ Language: "fra", Description: "French" }), "fra")
+            m.assertEqual(SubtitleController.PreferenceForTrack({ Description: "English (auto-generated)" }), "english (auto-generated)")
+        end function
+
+        @describe("ResolveTrackIndex")
+
+        @it("matches exact codes, language names, and the en/eng prefix relationship")
+        function _()
+            tracks = m.Tracks()
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "en"), 0)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "eng"), 0)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "es-419"), 1)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "fr"), 2)
+        end function
+
+        @it("falls back to the label and returns -1 for Off/System/unknown")
+        function _()
+            tracks = m.Tracks()
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "french"), 2)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "off"), -1)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "system"), -1)
+            m.assertEqual(SubtitleController.ResolveTrackIndex(tracks, "de"), -1)
+            m.assertEqual(SubtitleController.ResolveTrackIndex([{ Description: "French", Language: "fra", LanguageCode: "fr", TrackName: "https://captions.test/fr.ttml" }], "en"), -1)
+            m.assertEqual(SubtitleController.ResolveTrackIndex([], "en"), -1)
+        end function
+
+        @it("ResolveTrackOrFirst falls back to the first track when the language is absent")
+        function _()
+            tracks = m.Tracks()
+            m.assertEqual(SubtitleController.ResolveTrackOrFirst(tracks, "de"), 0)
+            m.assertEqual(SubtitleController.ResolveTrackOrFirst([], "de"), -1)
+        end function
+
+        @describe("menu items")
+
+        @it("builds Off + tracks with the selected row marked")
+        function _()
+            items = SubtitleController.BuildMenuItems(m.Tracks(), 1, "Off")
+            m.assertEqual(items.Count(), 4)
+            m.assertEqual(items[0].label, "Off")
+            m.assertFalse(items[0].selected)
+            m.assertEqual(items[1].label, "English")
+            m.assertFalse(items[1].selected)
+            m.assertEqual(items[2].label, "Spanish (Latin America)")
+            m.assertTrue(items[2].selected)
+            m.assertEqual(items[2].description, "spa")
+        end function
+
+        @it("marks Off selected when the index is -1")
+        function _()
+            items = SubtitleController.BuildMenuItems(m.Tracks(), -1, "Off")
+            m.assertTrue(items[0].selected)
+            m.assertFalse(items[1].selected)
+        end function
+
+        @describe("preferences")
+
+        @it("distinguishes system/off from an explicit language")
+        function _()
+            m.assertTrue(SubtitleController.IsSystemPreference(""))
+            m.assertTrue(SubtitleController.IsSystemPreference("system"))
+            m.assertFalse(SubtitleController.IsSystemPreference("off"))
+            m.assertFalse(SubtitleController.IsExplicitPreference("system"))
+            m.assertFalse(SubtitleController.IsExplicitPreference("off"))
+            m.assertTrue(SubtitleController.IsExplicitPreference("en"))
+        end function
+
+        @describe("ResolveCurrentTrackIndex")
+
+        @it("matches the OS-selected TrackName and falls back to the first track")
+        function _()
+            tracks = m.Tracks()
+            m.assertEqual(SubtitleController.ResolveCurrentTrackIndex(tracks, "https://captions.test/fr.ttml"), 2)
+            m.assertEqual(SubtitleController.ResolveCurrentTrackIndex(tracks, "unknown"), 0)
+            m.assertEqual(SubtitleController.ResolveCurrentTrackIndex(tracks, ""), 0)
+            m.assertEqual(SubtitleController.ResolveCurrentTrackIndex([], ""), -1)
+        end function
+
+    end class
+
+end namespace

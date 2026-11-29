@@ -1,0 +1,86 @@
+' SubtitleMenu @SGNode suite — instantiates JUST the modal, feeds it the coordinator's options/focus, and
+' asserts the rendered rows: visible window, focused highlight, selected bullet, and the empty state.
+
+namespace Tests
+
+    @SGNode("SubtitleMenu")
+    @suite
+    class SubtitleMenuTests extends Rooibos.BaseTestSuite
+
+        protected override function beforeEach()
+            m.top.visible = true
+            m.top.title = "Subtitles"
+            m.top.emptyMessage = "No subtitles available"
+            m.top.options = []
+            m.top.focusedIndex = 0
+        end function
+
+        function Row(index as integer) as object
+            return m.top.findNode("rows").getChild(index)
+        end function
+
+        @describe("rows")
+
+        @it("renders Off + tracks and highlights the focused row")
+        function _()
+            m.top.options = [
+                { label: "Off", description: "", selected: false }
+                { label: "English", description: "eng", selected: true }
+                { label: "Spanish", description: "spa", selected: false }
+            ]
+            m.top.focusedIndex = 1
+
+            m.assertEqual(m.top.findNode("menuTitleLabel").text, "Subtitles")
+            row0 = m.Row(0)
+            row1 = m.Row(1)
+            row2 = m.Row(2)
+            m.assertTrue(row0.visible)
+            m.assertTrue(row1.visible)
+            m.assertTrue(row2.visible)
+            m.assertEqual(row0.getChild(2).text, "Off")
+            m.assertEqual(row1.getChild(2).text, "English")
+            m.assertEqual(row1.getChild(3).text, "eng")
+            m.assertEqual(row1.getChild(0).opacity, 1.0) ' focused background
+            m.assertEqual(row0.getChild(0).opacity, 0.0)
+        end function
+
+        @it("shows the selected bullet only on the current track")
+        function _()
+            m.top.options = [
+                { label: "Off", description: "", selected: false }
+                { label: "English", description: "eng", selected: true }
+            ]
+            m.top.focusedIndex = 0
+
+            m.assertFalse(m.Row(0).getChild(1).visible)
+            m.assertTrue(m.Row(1).getChild(1).visible)
+        end function
+
+        @it("scrolls the visible window to keep the focused row on screen")
+        function _()
+            options = []
+            for i = 0 to 9
+                options.Push({ label: "Track " + i.ToStr(), description: "", selected: false })
+            end for
+            m.top.options = options
+            m.top.focusedIndex = 9
+
+            ' window = rows 2..9 (8 rows), so the first rendered row is Track 2.
+            m.assertEqual(m.Row(0).getChild(2).text, "Track 2")
+            m.assertEqual(m.Row(7).getChild(2).text, "Track 9")
+            m.assertTrue(m.Row(7).visible)
+        end function
+
+        @describe("empty state")
+
+        @it("shows the empty message and hides the row pool when there are no tracks")
+        function _()
+            m.top.options = []
+            m.assertFalse(m.Row(0).visible)
+            m.assertTrue(m.top.findNode("emptyLabel").visible)
+            m.assertEqual(m.top.findNode("emptyLabel").text, "No subtitles available")
+        end function
+
+    end class
+
+end namespace
