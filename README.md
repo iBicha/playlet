@@ -73,9 +73,10 @@ For everything related to Playlet app development, please see the [documentation
 ## Analytics and telemetry
 
 Roku collects usage data, and you can find the data made available to Playlet in the [Wiki](https://github.com/iBicha/playlet/wiki).
-Playlet could run on variaty of devices, with different capabilities and screen sizes, and different Invidious instances, in addition to the experimentation YouTube does based on account and/or ip.
-This is why it was necessary to collect telemetry/diagnostics data, in order to capture issues and fix them. However, you can disable this feature in the settings.
-But it's not enough, it's important to report any issues you encouter using Playlet, so they can be addressed.
+Playlet could run on variety of devices, with different capabilities and screen sizes, and different Invidious instances, in addition to the experimentation YouTube does based on account and/or ip.
+This is why it was necessary to collect telemetry/diagnostics data, in order to capture issues and fix them. However, you can disable this feature in the settings. You can read more about [Playlet telemetry](https://github.com/iBicha/playlet/discussions/979) 
+
+But it's not enough, it's important to report any issues you encounter using Playlet, so they can be addressed.
 
 ## Why Playlet
 
@@ -85,7 +86,7 @@ play•let /ˈplālət/
 : a short play
 ```
 
-**Playlet** is about keeping the time you spend on YouTube short and useful. It values your time, so it does not show you ads, and allows you to skip sponsored sections and other irrelevant information that's designed to monitize you and/or waste your time.
+**Playlet** is about keeping the time you spend on YouTube short and useful. It values your time, so it does not show you ads, and allows you to skip sponsored sections and other irrelevant information that's designed to monetize you and/or waste your time.
 
 There's a cliché about how a lot of open source software is **`"Made with ♡"`**. This project in particular is **not**.<br/>
 **Playlet** was created out of **spite**, because I believe I have watched enough back-to-back, unskippable YouTube ads for a lifetime.
