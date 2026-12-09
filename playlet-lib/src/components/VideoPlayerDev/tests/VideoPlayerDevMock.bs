@@ -45,6 +45,8 @@ function TestSetup() as void
     m.top.jobQueue = jobQueue
     m.top.notifications = createObject("roSGNode", "Node")
     m.top.preferences = createObject("roSGNode", "Node")
+    m.top.preferences.addField("playback.subtitles", "string", false)
+    m.top.preferences["playback.subtitles"] = "system"
     m.top.invidious = createObject("roSGNode", "Node")
     ' the queue stub carries the fields the finish/close paths touch (VideoQueueUtils.PlayNext reads hasNext;
     ' ClosePlayer writes closePlayer — the spec asserts it).
@@ -86,6 +88,18 @@ function TestSetup() as void
     m.top.seek = 0
     m.top.suppressCaptions = false ' a test that minimized leaves it set; the container below starts fullscreen
     m.top.autoplayAfterSeek = true
+    m.top.globalCaptionMode = "Off"
+    m.top.subtitleTrack = ""
+    m.top.currentSubtitleTrack = ""
+
+    ' A previous test may have left the subtitles menu open or tracks loaded.
+    m.subtitleTracks = []
+    m.subtitleMenuItems = []
+    m.subtitleMenuOpen = false
+    m.subtitleMenuFocusedIndex = 0
+    m.subtitleEnabled = false
+    m.systemCaptionMode = "Off"
+    m.subtitleMenu.visible = false
 
     OnNodeReady()
 
@@ -172,6 +186,30 @@ function TestSetContentLoading(loading as boolean) as void
     else
         m.videoContentJob = invalid
     end if
+end function
+
+' TestSeedSubtitles — content-job success for captions, minus the job: seed tracks + the remembered
+' preference, then run the REAL RefreshSubtitles (which applies the preference to the device fields).
+function TestSeedSubtitles(tracks as object, preference as string) as void
+    preferences = m.preferences
+    if preferences <> invalid and preferences.hasField("playback.subtitles")
+        preferences["playback.subtitles"] = preference
+    end if
+
+    content = CreateObject("roSGNode", "ContentNode")
+    content.SubtitleTracks = tracks
+    m.top.content = content
+    RefreshSubtitles(content)
+end function
+
+' TestOpenSubtitleMenu — the CC button's action, minus the button-row navigation.
+function TestOpenSubtitleMenu() as void
+    OpenSubtitleMenu()
+end function
+
+' TestApplySubtitleSelection — choose a menu row directly (0 = Off, 1..N = tracks).
+function TestApplySubtitleSelection(index as integer) as void
+    ApplySubtitleSelection(index)
 end function
 
 ' TestFireLiveBadgeHold — fire the liveBadgeHold timer's handler now (the spec can't wait out the real timer).
@@ -280,6 +318,15 @@ function TestSnapshot() as object
         chromeFadingOut: (m.chromeMode = ChromeMode.FadingOut)
         autoHideControl: m.autoHide.control
         suppressCaptions: m.top.suppressCaptions
+        subtitleMenuOpen: m.subtitleMenuOpen
+        subtitleMenuVisible: m.subtitleMenu.visible
+        subtitleMenuFocusedIndex: m.subtitleMenuFocusedIndex
+        subtitleMenuOptionCount: m.subtitleMenuItems.Count()
+        subtitleEnabled: m.subtitleEnabled
+        subtitleTrack: m.top.subtitleTrack
+        globalCaptionMode: m.top.globalCaptionMode
+        subtitleTrackCount: m.subtitleTracks.Count()
+        subtitlePreference: GetSubtitlePreference()
         focusTarget: m.focusTarget
         focusedButton: m.focusedButton
         nudgeCount: m.top.nudgeCount

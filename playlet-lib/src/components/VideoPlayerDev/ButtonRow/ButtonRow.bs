@@ -7,19 +7,22 @@ const BUTTON_WIDTH = 42
 const BUTTON_SPACING = 20
 const SCREEN_CENTER_X = 640
 const TRACKBAR_RIGHT_X = 1212
+' Must match PlayerCoordinatorLogic.PlayerButton.Subtitles.
+const SUBTITLES_BUTTON_INDEX = 2
 
 function Init()
-    ' Focus order MUST match PlayerCoordinatorLogic.PlayerButton (playPause=0, minimize=1).
+    ' Focus order MUST match PlayerCoordinatorLogic.PlayerButton (playPause=0, minimize=1, subtitles=2).
     m.buttons = [
         m.top.findNode("PlayPauseButton")
         m.top.findNode("MinimizeButton")
+        m.top.findNode("SubtitlesButton")
     ]
     m.centerCluster = m.top.findNode("CenterCluster")
     m.rightCluster = m.top.findNode("RightCluster")
     LayoutClusters()
     m.top.buttonCount = m.buttons.Count() ' coordinator reads this to clamp focus
 
-    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing"]
+    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing", "subtitlesOn"]
         m.top.ObserveField(field, FuncName(Repaint))
     end for
     m.top.ObserveField("nudge", FuncName(OnNudge))
@@ -63,6 +66,8 @@ function Repaint() as void
     m.top.visible = (m.top.transportMode = TransportController.Mode.Idle)
 
     m.buttons[0].toggleState = not m.top.playing ' toggleState false = play icon, true = pause icon
+    ' subtitlesOn -> show the active CC icon (icon2); off -> the plain CC icon.
+    m.buttons[SUBTITLES_BUTTON_INDEX].toggleState = not m.top.subtitlesOn
 
     for i = 0 to m.buttons.Count() - 1
         m.buttons[i].focused = m.top.rowFocused and i = m.top.focusedIndex

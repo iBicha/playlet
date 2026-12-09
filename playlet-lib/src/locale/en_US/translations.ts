@@ -985,6 +985,18 @@
         <translation>Error closing video</translation>
     </message>
     <message>
+        <source>Subtitles</source>
+        <translation>Subtitles</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>No subtitles available</source>
+        <translation>No subtitles available</translation>
+    </message>
+    <message>
         <source>Request not sent.</source>
         <translation>Request not sent.</translation>
     </message>

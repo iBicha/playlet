@@ -23,6 +23,10 @@ A thin coordinator over a pure-logic brain and projection-only renderers:
   nav, storyboard normalize).
 - **`SponsorBlockController.bs`** (class) / **`ErrorDialogController.bs`** (namespace functions) — SponsorBlock
   and error logic; the coordinator owns the node-scoped pieces (job callbacks, the dialog node).
+- **`SubtitleController.bs`** (namespace functions) — pure subtitle track normalization, remembered-language
+  matching, and menu-item building. The coordinator applies the result to the Video node.
+- **`SubtitleMenu/`** — the modal Subtitles/CC picker. Virtual focus (real focus stays on the Video node);
+  the coordinator owns the stored tracks, selected row, and key handling.
 - **`PlaybackTelemetry.bs`** (class, `m.playbackTelemetry`) — every telemetry event the player sends: video error
   reports, and the playback summary sent on close (startup, play starts, playing and underrun time, errors, INV-D1
   heals and tail resolves, how it ended). The coordinator reports what happens; it holds no telemetry code.
@@ -89,6 +93,23 @@ seam, `VideoPlayerDevSeam.spec.bs` ("Back ladder").
   Permanent repro: `integration-tests/vpd-player-sbskip.ts`.
 - INV-D2 — bif visible ⟺ a transport is active (the keystone oracle).
 - INV-D3 — button row visible ⟺ idle. INV-D4/D5 — focus visuals only while idle and chrome is up.
+
+## Subtitles/CC
+
+`VideoContentJob.SetCaptions` puts the video's caption tracks on `content.SubtitleTracks`. The coordinator turns
+Roku's track metadata into an explicit control surface:
+
+- the **CC button** (third button, after Minimize) opens the modal picker; `Off` is row 0 and each track follows.
+- selecting a track writes `subtitleTrack` + `globalCaptionMode = "On"`; selecting Off writes `"Off"`.
+- the chosen language is persisted as `playback.subtitles` (`system` / `off` / a language code) and re-applied on
+  every content load. `system` (the default) leaves Roku's caption mode and language selection alone.
+- while the modal is open the coordinator hides the HUD and sets `suppressCaptions`, so OS-drawn captions cannot
+  paint over the panel; closing releases both. PiP minimize closes the menu.
+- the native `*` caption dialog is deliberately not intercepted: it remains the path for Instant Replay / When
+  Mute.
+
+`SubtitleController` holds the pure parts (normalize, match, menu rows); `SubtitleMenu` is a projection-only
+renderer with virtual focus. Seam coverage lives in `tests/VideoPlayerDevSeam.spec.bs` ("Subtitles/CC").
 
 ## SponsorBlock manual skip
 

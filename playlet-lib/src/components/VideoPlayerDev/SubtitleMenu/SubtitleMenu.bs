@@ -1,0 +1,169 @@
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+' Virtual-focus modal: `focusedIndex` selects the highlighted row (0 = Off), `options` are the
+' coordinator's menu items ({label, description, selected}). Only a window of rows is materialized
+' (8 max), which keeps large caption lists bounded and lets the list scroll with the highlight.
+const SUBTITLE_MENU_MAX_ROWS = 8
+const SUBTITLE_MENU_ROW_HEIGHT = 48
+const SUBTITLE_MENU_HEADER_HEIGHT = 66
+const SUBTITLE_MENU_BOTTOM_PADDING = 18
+
+function Init()
+    m.panel = m.top.findNode("panel")
+    m.panelBg = m.top.findNode("panelBg")
+    m.rows = m.top.findNode("rows")
+    m.emptyLabel = m.top.findNode("emptyLabel")
+    m.rowNodes = []
+
+    ' The menu is invisible until the coordinator opens it.
+    m.top.visible = false
+
+    EnsureRows()
+    Repaint()
+end function
+
+function OnOptionsSet() as void
+    EnsureRows()
+    Repaint()
+end function
+
+' Create the fixed pool of row nodes once; Repaint maps the visible option window onto them.
+function EnsureRows() as void
+    if m.rowNodes.Count() >= SUBTITLE_MENU_MAX_ROWS
+        return
+    end if
+
+    for i = m.rowNodes.Count() to SUBTITLE_MENU_MAX_ROWS - 1
+        row = m.rows.createChild("Group")
+        row.translation = [0, i * SUBTITLE_MENU_ROW_HEIGHT]
+
+        background = row.createChild("Rectangle")
+        background.translation = [20, 0]
+        background.width = 520
+        background.height = SUBTITLE_MENU_ROW_HEIGHT - 6
+        background.color = &hFEFEFEFF
+        background.opacity = 0.0
+
+        bullet = row.createChild("Label")
+        bullet.translation = [28, 0]
+        bullet.width = 18
+        bullet.height = SUBTITLE_MENU_ROW_HEIGHT - 6
+        bullet.vertAlign = "center"
+        bullet.font = "font:SmallBoldSystemFont"
+        bullet.color = &hFEFEFEFF
+        bullet.text = "•"
+        bullet.visible = false
+
+        label = row.createChild("Label")
+        label.translation = [52, 0]
+        label.width = 300
+        label.height = SUBTITLE_MENU_ROW_HEIGHT - 6
+        label.vertAlign = "center"
+        label.font = "font:SmallSystemFont"
+        label.color = &hFEFEFEFF
+
+        description = row.createChild("Label")
+        description.translation = [360, 0]
+        description.width = 152
+        description.height = SUBTITLE_MENU_ROW_HEIGHT - 6
+        description.horizAlign = "right"
+        description.vertAlign = "center"
+        description.font = "font:SmallestSystemFont"
+        description.color = &h999999FF
+
+        m.rowNodes.Push({
+            group: row
+            background: background
+            bullet: bullet
+            label: label
+            description: description
+        })
+    end for
+end function
+
+function Repaint() as void
+    if m.rowNodes = invalid
+        return
+    end if
+
+    options = m.top.options
+    if not IsArray(options)
+        options = []
+    end if
+    count = options.Count()
+
+    ' Hide the pool first; only the current window is made visible below.
+    for each row in m.rowNodes
+        row.group.visible = false
+    end for
+
+    if count = 0
+        m.emptyLabel.visible = true
+        SetPanelHeight(SUBTITLE_MENU_HEADER_HEIGHT + 92)
+        return
+    end if
+
+    m.emptyLabel.visible = false
+
+    visibleCount = count
+    if visibleCount > SUBTITLE_MENU_MAX_ROWS
+        visibleCount = SUBTITLE_MENU_MAX_ROWS
+    end if
+
+    focusedIndex = m.top.focusedIndex
+    if focusedIndex < 0
+        focusedIndex = 0
+    else if focusedIndex >= count
+        focusedIndex = count - 1
+    end if
+
+    ' Center the window on the focused row once it leaves the first screenful.
+    windowStart = 0
+    if focusedIndex >= visibleCount
+        windowStart = focusedIndex - visibleCount + 1
+    end if
+    maxStart = count - visibleCount
+    if windowStart > maxStart
+        windowStart = maxStart
+    end if
+    if windowStart < 0
+        windowStart = 0
+    end if
+
+    for i = 0 to visibleCount - 1
+        option = options[windowStart + i]
+        row = m.rowNodes[i]
+        row.group.visible = true
+        row.group.translation = [0, i * SUBTITLE_MENU_ROW_HEIGHT]
+
+        row.label.text = ValidString(option.label)
+        description = ValidString(option.description)
+        row.description.text = description
+        row.description.visible = description <> ""
+
+        isFocused = (windowStart + i) = focusedIndex
+        row.background.opacity = 1.0
+        if not isFocused
+            row.background.opacity = 0.0
+        end if
+
+        textColor = &hFEFEFEFF
+        secondaryColor = &h999999FF
+        if isFocused
+            textColor = &h101010FF
+            secondaryColor = &h444444FF
+        end if
+        row.label.color = textColor
+        row.bullet.color = textColor
+        row.description.color = secondaryColor
+        row.bullet.visible = ValidBool(option.selected)
+    end for
+
+    SetPanelHeight(SUBTITLE_MENU_HEADER_HEIGHT + visibleCount * SUBTITLE_MENU_ROW_HEIGHT + SUBTITLE_MENU_BOTTOM_PADDING)
+end function
+
+function SetPanelHeight(height as float) as void
+    m.panelBg.height = height
+    m.panel.translation = [360, (720 - height) / 2]
+end function

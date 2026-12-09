@@ -1,0 +1,195 @@
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+' Pure subtitle decisions for the player: normalize the ContentNode track metadata, resolve the
+' remembered-language preference against a video's tracks, and build the menu rows. Nothing here
+' touches a node, so the coordinator owns all Video-node writes and this module stays unit-testable.
+namespace SubtitleController
+
+    const PREF_SYSTEM = "system"
+    const PREF_OFF = "off"
+
+    ' ContentNode.SubtitleTracks entries -> the player's track model. Invalid entries (no TrackName)
+    ' are dropped; a missing display label falls back to the language or the URL.
+    function NormalizeTracks(rawTracks as dynamic) as object
+        tracks = []
+        if not IsArray(rawTracks)
+            return tracks
+        end if
+
+        for each rawTrack in rawTracks
+            if not IsAssociativeArray(rawTrack)
+                continue for
+            end if
+
+            trackName = ValidString(rawTrack.TrackName)
+            if StringUtils.IsNullOrEmpty(trackName)
+                continue for
+            end if
+
+            language = ValidString(rawTrack.Language)
+            languageCode = ValidString(rawTrack.LanguageCode)
+            description = ValidString(rawTrack.Description)
+            if StringUtils.IsNullOrEmpty(description)
+                description = language
+            end if
+            if StringUtils.IsNullOrEmpty(description)
+                description = trackName
+            end if
+
+            tracks.Push({
+                Description: description
+                Language: language
+                LanguageCode: languageCode
+                TrackName: trackName
+            })
+        end for
+
+        return tracks
+    end function
+
+    ' The preference value to persist for a selected track. Prefer the 2-letter code so the same
+    ' choice matches across videos; fall back to the 3-letter Language and then the label.
+    function PreferenceForTrack(track as object) as string
+        if not IsAssociativeArray(track)
+            return ""
+        end if
+
+        languageCode = ValidString(track.LanguageCode)
+        if not StringUtils.IsNullOrEmpty(languageCode)
+            return LCase(languageCode.Trim())
+        end if
+
+        language = ValidString(track.Language)
+        if not StringUtils.IsNullOrEmpty(language)
+            return LCase(language.Trim())
+        end if
+
+        description = ValidString(track.Description)
+        if not StringUtils.IsNullOrEmpty(description)
+            return LCase(description.Trim())
+        end if
+
+        return ""
+    end function
+
+    ' Index into tracks for a saved preference, or -1 when it is not an explicit language choice or
+    ' nothing matches. Matching is deliberately forgiving: exact code, then the `en`/`eng` prefix
+    ' relationship, then the label.
+    function ResolveTrackIndex(tracks as object, preference as dynamic) as integer
+        if not IsArray(tracks) or tracks.Count() = 0
+            return -1
+        end if
+
+        pref = LCase(ValidString(preference).Trim())
+        if StringUtils.IsNullOrEmpty(pref) or pref = PREF_SYSTEM or pref = PREF_OFF
+            return -1
+        end if
+
+        ' Exact language code / language name first.
+        for i = 0 to tracks.Count() - 1
+            track = tracks[i]
+            if LCase(ValidString(track.LanguageCode).Trim()) = pref
+                return i
+            end if
+            if LCase(ValidString(track.Language).Trim()) = pref
+                return i
+            end if
+        end for
+
+        ' ISO 639-1 (en) vs ISO 639-2 (eng): either side may be the prefix.
+        for i = 0 to tracks.Count() - 1
+            track = tracks[i]
+            languageCode = LCase(ValidString(track.LanguageCode).Trim())
+            language = LCase(ValidString(track.Language).Trim())
+            if (languageCode <> "" and (languageCode.StartsWith(pref) or pref.StartsWith(languageCode))) or (language <> "" and (language.StartsWith(pref) or pref.StartsWith(language)))
+                return i
+            end if
+        end for
+
+        ' Last resort: the display label. Exact matches win before substrings, and the substring pass
+        ' only runs for a real label-length preference so "en" cannot match "French".
+        for i = 0 to tracks.Count() - 1
+            if LCase(ValidString(tracks[i].Description).Trim()) = pref
+                return i
+            end if
+        end for
+
+        if pref.Len() > 3
+            for i = 0 to tracks.Count() - 1
+                if LCase(ValidString(tracks[i].Description).Trim()).InStr(pref) <> -1
+                    return i
+                end if
+            end for
+        end if
+
+        return -1
+    end function
+
+    ' The track to use for an explicit preference. Falls back to the first track when the remembered
+    ' language is not offered by this video.
+    function ResolveTrackOrFirst(tracks as object, preference as dynamic) as integer
+        if not IsArray(tracks) or tracks.Count() = 0
+            return -1
+        end if
+
+        index = SubtitleController.ResolveTrackIndex(tracks, preference)
+        if index >= 0
+            return index
+        end if
+        return 0
+    end function
+
+    ' The OS-selected track for the current video, matched back to our normalized list.
+    function ResolveCurrentTrackIndex(tracks as object, currentTrackName as dynamic) as integer
+        if not IsArray(tracks) or tracks.Count() = 0
+            return -1
+        end if
+
+        trackName = ValidString(currentTrackName)
+        if not StringUtils.IsNullOrEmpty(trackName)
+            for i = 0 to tracks.Count() - 1
+                if tracks[i].TrackName = trackName
+                    return i
+                end if
+            end for
+        end if
+
+        return 0
+    end function
+
+    ' `Off` is always row 0; tracks follow in video order. selectedTrackIndex = -1 selects Off.
+    function BuildMenuItems(tracks as object, selectedTrackIndex as integer, offLabel as string) as object
+        items = [{
+            label: offLabel
+            description: ""
+            selected: selectedTrackIndex < 0
+        }]
+
+        if not IsArray(tracks)
+            return items
+        end if
+
+        for i = 0 to tracks.Count() - 1
+            track = tracks[i]
+            items.Push({
+                label: ValidString(track.Description)
+                description: ValidString(track.Language)
+                selected: i = selectedTrackIndex
+            })
+        end for
+
+        return items
+    end function
+
+    function IsExplicitPreference(preference as dynamic) as boolean
+        pref = LCase(ValidString(preference).Trim())
+        return pref <> "" and pref <> PREF_SYSTEM and pref <> PREF_OFF
+    end function
+
+    function IsSystemPreference(preference as dynamic) as boolean
+        pref = LCase(ValidString(preference).Trim())
+        return pref = "" or pref = PREF_SYSTEM
+    end function
+
+end namespace

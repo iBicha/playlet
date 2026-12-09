@@ -12,6 +12,7 @@ namespace Tests
             m.top.rowFocused = false
             m.top.focusedIndex = 0
             m.top.playing = true
+            m.top.subtitlesOn = false
         end function
 
         @describe("visibility + layout")
@@ -30,11 +31,12 @@ namespace Tests
 
         @it("exposes its button count and auto-positions the clusters (centered + right-aligned)")
         function _()
-            m.assertEqual(m.top.buttonCount, 2)
-            ' one 42px button per cluster: centered on 640 -> x=619; right-aligned to 1212 -> x=1170. Pins the
-            ' ClusterWidth math so a drift in BUTTON_WIDTH/itemSpacings can't silently de-center.
+            m.assertEqual(m.top.buttonCount, 3)
+            ' one 42px button in the center cluster -> centered on 640 -> x=619; the two right-cluster buttons
+            ' span 104px and right-align to 1212 -> x=1108. Pins the ClusterWidth math so a drift in
+            ' BUTTON_WIDTH/itemSpacings can't silently de-center.
             m.assertEqual(m.top.findNode("CenterCluster").translation[0], 619.0)
-            m.assertEqual(m.top.findNode("RightCluster").translation[0], 1170.0)
+            m.assertEqual(m.top.findNode("RightCluster").translation[0], 1108.0)
         end function
 
         @describe("virtual-focus highlight")
@@ -44,6 +46,7 @@ namespace Tests
             m.top.rowFocused = false
             m.assertFalse(m.top.findNode("PlayPauseButton").focused)
             m.assertFalse(m.top.findNode("MinimizeButton").focused)
+            m.assertFalse(m.top.findNode("SubtitlesButton").focused)
         end function
 
         @it("the focused button follows focusedIndex while the row holds focus")
@@ -55,6 +58,9 @@ namespace Tests
             m.top.focusedIndex = 1
             m.assertFalse(m.top.findNode("PlayPauseButton").focused)
             m.assertTrue(m.top.findNode("MinimizeButton").focused)
+            m.top.focusedIndex = 2
+            m.assertFalse(m.top.findNode("MinimizeButton").focused)
+            m.assertTrue(m.top.findNode("SubtitlesButton").focused)
         end function
 
         @describe("nudge")
@@ -91,6 +97,17 @@ namespace Tests
             m.assertFalse(m.top.findNode("PlayPauseButton").toggleState)
             m.top.playing = false
             m.assertTrue(m.top.findNode("PlayPauseButton").toggleState)
+        end function
+
+        @describe("subtitles icon tracks the caption state")
+
+        @it("shows the plain CC icon while subtitles are off, the active icon while on")
+        function _()
+            ' toggleState=false shows icon2 (subtitles_on); =true shows icon (subtitles_off).
+            m.top.subtitlesOn = false
+            m.assertTrue(m.top.findNode("SubtitlesButton").toggleState)
+            m.top.subtitlesOn = true
+            m.assertFalse(m.top.findNode("SubtitlesButton").toggleState)
         end function
 
     end class
