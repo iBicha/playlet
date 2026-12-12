@@ -45,6 +45,17 @@ namespace Innertube
             parsedResponse["description"] = ParseWatchDescription(payload)
         end if
 
+        if parsedResponse.error = invalid
+            relatedFeed = ObjectUtils.Dig(payload, ["contents", "twoColumnWatchNextResults", "secondaryResults", "secondaryResults", "results"])
+            feeds = Innertube.ParseResponseDataForFeeds(relatedFeed, {
+                request: request
+                noContainers: true
+            })
+            if feeds.Count() > 0
+                parsedResponse["relatedVideos"] = ValidArray(feeds[0].items)
+            end if
+        end if
+
         playerOverlayRenderer = ObjectUtils.Dig(payload, ["playerOverlays", "playerOverlayRenderer"])
         if not IsAssociativeArray(playerOverlayRenderer)
             LogWarn("Invalid playerOverlayRenderer", playerOverlayRenderer)

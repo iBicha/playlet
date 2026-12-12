@@ -969,6 +969,10 @@
         <translation>Description</translation>
     </message>
     <message>
+        <source>No related videos available</source>
+        <translation>No related videos available</translation>
+    </message>
+    <message>
         <source>Related videos</source>
         <translation>Related videos</translation>
     </message>

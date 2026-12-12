@@ -355,11 +355,11 @@ function OnKeyEvent(key as string, press as boolean) as boolean
         return true
     end if
     if m.relatedPanel.visible
-        if press
-            if key = RemoteKeys.Back
-                m.relatedPanel.visible = false
-                ArmAutoHide()
-            else if key = RemoteKeys.Ok
+        if press and key = RemoteKeys.Back
+            m.relatedPanel.visible = false
+            ArmAutoHide()
+        else if press and m.relatedVideos.Count() > 0
+            if key = RemoteKeys.Ok
                 PlayRelatedVideo(m.relatedVideos[m.relatedPanel.selectedIndex])
             else if key = RemoteKeys.Up
                 m.relatedPanel.selectedIndex = MathUtils.Max(0, m.relatedPanel.selectedIndex - 1)
@@ -399,7 +399,7 @@ function OnKeyEvent(key as string, press as boolean) as boolean
     ' BAR tier takes Up (back to the buttons) and lets the transport keys through. Rev/Fwd/Replay are not owned
     ' by the buttons, so they fall through to the transport and move focus to the bar.
     if press and CanFocusInteract()
-        if key = RemoteKeys.Down and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar and m.relatedVideos.Count() > 0
+        if key = RemoteKeys.Down and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar
             m.autoHide.control = "stop"
             m.relatedPanel.heading = Tr(Locale.VideoPlayer.RelatedVideos)
             m.relatedPanel.selectedIndex = 0
@@ -670,6 +670,9 @@ function SetRelatedVideos(items as object, currentId as string) as void
         end if
         labels.Push(title)
     end for
+    if labels.Count() = 0
+        labels.Push(Tr(Locale.VideoPlayer.NoRelatedVideos))
+    end if
     m.relatedPanel.labels = labels
 end function
 
@@ -1469,7 +1472,12 @@ function OnVideoContentJobDone(event as object) as void
     description = ValidString(metadata.description)
     LogDebug("Video description preview: videoId=", content.videoId, " characters=", description.Len())
     SetDescription(description)
-    SetRelatedVideos(metadata.recommendedVideos, ValidString(content.videoId))
+    videoId = ValidString(content.videoId)
+    SetRelatedVideos(metadata.relatedVideos, videoId)
+    if m.relatedVideos.Count() = 0
+        SetRelatedVideos(metadata.recommendedVideos, videoId)
+    end if
+    LogDebug("Related video entries: videoId=", videoId, " count=", m.relatedVideos.Count())
     SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))
     UpdateOverlayMeta()
     m.bifDisplay.tileSet = invalid
