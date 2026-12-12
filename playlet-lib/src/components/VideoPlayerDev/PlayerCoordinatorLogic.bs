@@ -47,6 +47,7 @@ namespace PlayerCoordinatorLogic
     ' The buttons in the row above the trackbar, in focus order (the index). The COUNT is owned by ButtonRow
     ' (m.buttons / its buttonCount field) — there is no separate count constant to keep in sync.
     enum PlayerButton
+        Description = -1
         PlayPause = 0
         Minimize = 1
         Chapters = 2
@@ -57,6 +58,7 @@ namespace PlayerCoordinatorLogic
     enum FocusTarget
         Bar = 0
         Buttons = 1
+        Channel = 2
     end enum
 
     ' The transport command for a remote key, or Command.None for a key the player handles itself.
@@ -154,7 +156,10 @@ namespace PlayerCoordinatorLogic
     end function
 
     ' The focused button after a Left/Right press, clamped at the ends (no wrap). count = the row's button count.
-    function NextButtonIndex(current as integer, key as string, count as integer) as integer
+    function NextButtonIndex(current as integer, key as string, count as integer, hasDescription = false as boolean) as integer
+        if hasDescription and key = RemoteKeys.Left and current <= PlayerButton.PlayPause
+            return PlayerButton.Description
+        end if
         if key = RemoteKeys.Left
             return ClampButtonIndex(current - 1, count)
         else if key = RemoteKeys.Right

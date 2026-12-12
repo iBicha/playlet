@@ -1,8 +1,10 @@
+import "pkg:/components/ChannelView/ChannelUtils.bs"
 import "pkg:/components/ContentNode/ProfileContentAuthTokenUtils.types.bs"
 import "pkg:/components/Dialog/DialogUtils.bs"
 import "pkg:/components/JobSystem/Jobs.bs"
 import "pkg:/components/JobSystem/JobSystem.bs"
 import "pkg:/components/Services/Innertube/Constants.bs"
+import "pkg:/components/Services/Invidious/InvidiousToContentNode.bs"
 import "pkg:/components/VideoPlayer/Lounge.bs"
 import "pkg:/components/VideoPlayerDev/ErrorDialogController.bs"
 import "pkg:/components/VideoPlayerDev/PlaybackTelemetry.bs"
@@ -32,6 +34,8 @@ import "pkg:/source/utils/Types.bs"
 
 ' Int values the coordinator pushes onto LoadBufferSpinner.mode. Kept local to avoid importing the component's
 ' .bs (which would collide on Init).
+const CHANNEL_PIP_TOP = 20
+
 enum SpinMode
     Off = 0
     Loading = 1
@@ -88,15 +92,23 @@ function Initialize()
     ' cache the renderer components + timers/anims; the tree is built once, then only fields flip.
     m.chrome = m.top.findNode("Chrome")
     m.titleLabel = m.top.findNode("titleLabel")
+    m.channelHighlight = m.top.findNode("channelHighlight")
     m.secondaryTitleLabel = m.top.findNode("secondaryTitleLabel")
+    m.channelTextMeasure = m.top.findNode("channelTextMeasure")
+    m.channelTextMeasure.font = m.secondaryTitleLabel.font
     m.clock = m.top.findNode("clock")
     m.bifDisplay = m.top.findNode("bifDisplay")
     m.trickPlayBar = m.top.findNode("trickPlayBar")
     m.spinner = m.top.findNode("spinner")
     m.largePause = m.top.findNode("largePause")
     m.buttonRow = m.top.findNode("buttonRow")
+    m.descriptionPanel = m.top.findNode("descriptionPanel")
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.chapters = []
+    m.channelId = ""
+    m.channelName = ""
+    m.minimizeForChannel = false
+    m.channelScreen = invalid
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
     m.autoHide = m.top.findNode("autoHide")
@@ -329,6 +341,17 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    if m.descriptionPanel.visible
+        if press and (key = RemoteKeys.Back or key = RemoteKeys.Ok)
+            m.descriptionPanel.visible = false
+            ArmAutoHide()
+        else if press and key = RemoteKeys.Up
+            m.descriptionPanel.CallFunc("Scroll", -1)
+        else if press and key = RemoteKeys.Down
+            m.descriptionPanel.CallFunc("Scroll", 1)
+        end if
+        return true
+    end if
     if m.chapterPanel.visible
         if press
             if key = RemoteKeys.Back
@@ -359,6 +382,23 @@ function OnKeyEvent(key as string, press as boolean) as boolean
     ' BAR tier takes Up (back to the buttons) and lets the transport keys through. Rev/Fwd/Replay are not owned
     ' by the buttons, so they fall through to the transport and move focus to the bar.
     if press and CanFocusInteract()
+        if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
+            if key = RemoteKeys.Down
+                SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Buttons)
+                return true
+            else if key = RemoteKeys.Ok
+                OpenVideoChannel()
+                return true
+            else if key = RemoteKeys.Up or key = RemoteKeys.Left or key = RemoteKeys.Right
+                ArmAutoHide()
+                return true
+            end if
+        else if key = RemoteKeys.Up and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons and m.channelId <> ""
+            if m.focusedButton = PlayerCoordinatorLogic.PlayerButton.Description or m.buttonRow.descriptionPreview = ""
+                SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Channel)
+                return true
+            end if
+        end if
         ' Up/Down move between the two tiers; a no-op at the ends is still consumed — Up at the top tier
         ' (the buttons) pulses the focused button so the press visibly lands somewhere.
         if key = RemoteKeys.Up or key = RemoteKeys.Down
@@ -549,7 +589,7 @@ end function
 ' don't own (Play/Rev/Fwd/Replay/Back) so those fall through to the transport / play-pause / close.
 function HandleButtonsKey(key as string) as boolean
     if key = RemoteKeys.Left or key = RemoteKeys.Right
-        newIndex = PlayerCoordinatorLogic.NextButtonIndex(m.focusedButton, key, m.buttonRow.buttonCount)
+        newIndex = PlayerCoordinatorLogic.NextButtonIndex(m.focusedButton, key, m.buttonRow.buttonCount, m.buttonRow.descriptionPreview <> "")
         if newIndex = m.focusedButton
             ' clamped at the row's end: pulse the focused button so the press visibly lands somewhere.
             m.buttonRow.nudge = true
@@ -572,10 +612,91 @@ function ActivateButton(index as integer) as void
     else if index = PlayerCoordinatorLogic.PlayerButton.Minimize
         MinimizeReset()
         VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+    else if index = PlayerCoordinatorLogic.PlayerButton.Description
+        if m.descriptionPanel.text <> ""
+            m.autoHide.control = "stop"
+            m.descriptionPanel.CallFunc("ResetScroll")
+            m.descriptionPanel.visible = true
+        end if
     else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
         OpenChapterPanel()
     end if
     SyncFocus()
+end function
+
+function SetVideoChannel(channelId as string, name as string) as void
+    m.channelId = channelId.Trim()
+    m.channelName = ""
+    if m.channelId <> ""
+        m.channelName = name.Trim()
+        if m.channelName = ""
+            m.channelName = Tr(Locale.ContextMenu.OpenChannel)
+        end if
+    else if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
+        m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons
+        SyncFocus()
+    end if
+end function
+
+function OpenVideoChannel() as void
+    if m.channelId = ""
+        return
+    end if
+
+    channel = InvidiousContent.ToChannelContentNode(invalid, {
+        authorId: m.channelId
+        author: m.channelName
+    })
+    HideChromeNow()
+    if m.container.fullscreen
+        m.minimizeForChannel = true
+        if not VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+            m.minimizeForChannel = false
+        end if
+    end if
+    StopWatchingChannelScreen()
+    m.channelScreen = ChannelUtils.Open(channel, m.appController)
+    m.channelScreen.ObserveFieldScoped("dispose", FuncName(OnVideoChannelClosed))
+end function
+
+function StopWatchingChannelScreen() as void
+    if m.channelScreen <> invalid
+        m.channelScreen.UnobserveFieldScoped("dispose")
+        m.channelScreen = invalid
+    end if
+end function
+
+function OnVideoChannelClosed() as void
+    StopWatchingChannelScreen()
+    if m.onCloseCalled or m.container.fullscreen
+        return
+    end if
+
+    ' Back can close the page before the shrink animation finishes.
+    m.minimize.control = "stop"
+    minRect = m.top.minRect
+    m.top.width = minRect.width
+    m.top.height = minRect.height
+    m.top.translation = [minRect.x, minRect.y]
+    SetMinimizeTranslation(minRect.y)
+end function
+
+function SetMinimizeTranslation(y as float) as void
+    x = m.top.minRect.x
+    interp = m.top.findNode("translationInterpolator")
+    interp.keyValue = [[0, 0], [x / 2, y / 2], [x, y]]
+end function
+
+function SetDescription(description as string) as void
+    m.descriptionPanel.visible = false
+    m.descriptionPanel.text = description.Trim()
+    ' Collapse line breaks in the preview so short first lines do not waste its two rows.
+    preview = description.Replace(Chr(13), "").Replace(Chr(10), " ").Replace(Chr(9), " ").Trim()
+    m.buttonRow.descriptionPreview = preview
+    if preview = "" and m.focusedButton = PlayerCoordinatorLogic.PlayerButton.Description
+        m.focusedButton = PlayerCoordinatorLogic.PlayerButton.PlayPause
+        SyncFocus()
+    end if
 end function
 
 function SetChapters(chapters as object) as void
@@ -635,6 +756,16 @@ function SyncFocus() as void
     chromeShown = (m.chromeMode = ChromeMode.Shown or m.chromeMode = ChromeMode.FadingIn)
     m.buttonRow.transportMode = m.transport.transportMode
     m.buttonRow.rowFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons)
+    channelFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel)
+    m.channelHighlight.visible = channelFocused
+    if channelFocused
+        m.channelTextMeasure.text = m.secondaryTitleLabel.text
+        padding = m.secondaryTitleLabel.translation[0] * 2
+        m.channelHighlight.width = MathUtils.Min(m.channelTextMeasure.boundingRect().width, m.secondaryTitleLabel.width) + padding
+        m.secondaryTitleLabel.color = &h202020FF
+    else
+        m.secondaryTitleLabel.color = &hFEFEFEFF
+    end if
     m.buttonRow.focusedIndex = m.focusedButton
     m.buttonRow.playing = (m.top.state = VideoState.Playing)
     m.trickPlayBar.focused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar)
@@ -756,6 +887,7 @@ end function
 
 ' Fade-out 0.3s linear (no-op if already hidden).
 function HideChrome() as void
+    m.descriptionPanel.visible = false
     DismissChapterPanel()
     if m.chromeMode = ChromeMode.Hidden or m.chromeMode = ChromeMode.FadingOut
         return
@@ -769,6 +901,7 @@ end function
 
 ' Hide the chrome immediately (no fade). Used on minimize so no UI lingers in the PiP window.
 function HideChromeNow() as void
+    m.descriptionPanel.visible = false
     DismissChapterPanel()
     m.chromeFadeIn.control = "stop"
     m.chromeFadeOut.control = "stop"
@@ -787,7 +920,7 @@ end function
 
 function OnAutoHideFire() as void
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
-    if not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
+    if not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
     end if
 end function
@@ -1074,6 +1207,14 @@ function OnFullScreenChange() as void
     ' stays as-is) and hide chrome/spinner/pause now. Fires for the minimize button, external minimize, and a
     ' video that starts minimized.
     if not fullscreen
+        ' Keep this path for the reverse animation. Choose a new destination at the next minimize.
+        minRect = m.top.minRect
+        minY = minRect.y
+        if m.minimizeForChannel
+            minY = CHANNEL_PIP_TOP
+        end if
+        m.minimizeForChannel = false
+        SetMinimizeTranslation(minY)
         if m.transport.transportMode <> TransportController.Mode.Idle
             m.transport.ResetTransport()
             ApplyTransport()
@@ -1203,6 +1344,8 @@ function PlayWithContent(contentNode as object)
 end function
 
 function StartVideoContentJob(videoContentNode as object)
+    SetVideoChannel("", "")
+    SetDescription("")
     SetChapters([])
     if m.videoContentJob <> invalid
         m.videoContentJob.cancel = true
@@ -1264,6 +1407,11 @@ function OnVideoContentJobDone(event as object) as void
     if not isLive
         SetChapters(ValidArray(metadata.chapters))
     end if
+    description = ValidString(metadata.description)
+    LogDebug("Video description preview: videoId=", content.videoId, " characters=", description.Len())
+    SetDescription(description)
+    SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))
+    UpdateOverlayMeta()
     m.bifDisplay.tileSet = invalid
 
     ' anchor the live edge clock at the cushioned availabilityStartTime and start the 1s heartbeat: the brain
@@ -1452,6 +1600,9 @@ function UpdateOverlayMeta() as void
     title = ValidString(content.title)
     secondaryTitle = ValidString(content.secondaryTitle)
     m.titleLabel.text = title
+    if secondaryTitle = ""
+        secondaryTitle = m.channelName
+    end if
     m.secondaryTitleLabel.text = secondaryTitle
     ' the loading overlay shows the same title + secondary title while loading.
     m.spinner.title = title
@@ -1565,6 +1716,8 @@ function OnClose() as void
         return
     end if
     m.onCloseCalled = true
+    StopWatchingChannelScreen()
+    SetDescription("")
     DismissChapterPanel()
     m.top.previousPlayer = invalid
     m.playbackTelemetry.SendSummary()
