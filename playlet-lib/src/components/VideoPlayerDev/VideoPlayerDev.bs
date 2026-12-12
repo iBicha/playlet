@@ -399,6 +399,13 @@ function OnKeyEvent(key as string, press as boolean) as boolean
     ' BAR tier takes Up (back to the buttons) and lets the transport keys through. Rev/Fwd/Replay are not owned
     ' by the buttons, so they fall through to the transport and move focus to the bar.
     if press and CanFocusInteract()
+        if key = RemoteKeys.Down and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar and m.relatedVideos.Count() > 0
+            m.autoHide.control = "stop"
+            m.relatedPanel.heading = Tr(Locale.VideoPlayer.RelatedVideos)
+            m.relatedPanel.selectedIndex = 0
+            m.relatedPanel.visible = true
+            return true
+        end if
         if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
             if key = RemoteKeys.Down
                 SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Buttons)
@@ -635,11 +642,6 @@ function ActivateButton(index as integer) as void
             m.descriptionPanel.CallFunc("ResetScroll")
             m.descriptionPanel.visible = true
         end if
-    else if m.buttonRow.hasRelated and index = m.buttonRow.buttonCount - 1
-        m.autoHide.control = "stop"
-        m.relatedPanel.heading = Tr(Locale.VideoPlayer.RelatedVideos)
-        m.relatedPanel.selectedIndex = 0
-        m.relatedPanel.visible = true
     else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
         OpenChapterPanel()
     end if
@@ -669,11 +671,6 @@ function SetRelatedVideos(items as object, currentId as string) as void
         labels.Push(title)
     end for
     m.relatedPanel.labels = labels
-    m.buttonRow.hasRelated = labels.Count() > 0
-    if m.focusedButton >= m.buttonRow.buttonCount
-        m.focusedButton = PlayerCoordinatorLogic.PlayerButton.PlayPause
-        SyncFocus()
-    end if
 end function
 
 function PlayRelatedVideo(video as object) as void
