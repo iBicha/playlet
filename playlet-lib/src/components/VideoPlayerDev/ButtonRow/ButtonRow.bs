@@ -1,3 +1,4 @@
+import "pkg:/components/VideoPlayerDev/PlayerCoordinatorLogic.bs"
 import "pkg:/components/VideoPlayerDev/TransportController.bs"
 import "pkg:/source/utils/Types.bs"
 
@@ -14,6 +15,8 @@ function Init()
         m.top.findNode("PlayPauseButton")
         m.top.findNode("MinimizeButton")
     ]
+    m.descriptionButton = m.top.findNode("DescriptionButton")
+    m.descriptionLabel = m.top.findNode("DescriptionButtonLabel")
     m.centerCluster = m.top.findNode("CenterCluster")
     m.rightCluster = m.top.findNode("RightCluster")
     m.chaptersButton = m.top.findNode("ChaptersButton")
@@ -21,7 +24,7 @@ function Init()
     m.top.ObserveField("hasChapters", FuncName(LayoutClusters))
     LayoutClusters()
 
-    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing"]
+    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing", "descriptionPreview"]
         m.top.ObserveField(field, FuncName(Repaint))
     end for
     m.top.ObserveField("nudge", FuncName(OnNudge))
@@ -30,6 +33,9 @@ end function
 
 ' Forward the nudge to the focused button (an out-of-range focusedIndex indexes to invalid -> no-op).
 function OnNudge() as void
+    if m.top.focusedIndex = PlayerCoordinatorLogic.PlayerButton.Description
+        return
+    end if
     button = m.buttons[m.top.focusedIndex]
     if button <> invalid
         button.nudge = true
@@ -72,6 +78,17 @@ function Repaint() as void
     ' Hide the row while a transport is active so it's out of the way during seeking. Chrome show/hide
     ' fades the parent group, so visible=true with a hidden parent stays unpainted.
     m.top.visible = (m.top.transportMode = TransportController.Mode.Idle)
+
+    m.descriptionButton.visible = m.top.descriptionPreview <> ""
+    m.descriptionLabel.text = m.top.descriptionPreview
+    descriptionFocused = m.top.rowFocused and m.top.focusedIndex = PlayerCoordinatorLogic.PlayerButton.Description
+    if descriptionFocused
+        m.descriptionButton.color = &hDDDDDDFF
+        m.descriptionLabel.color = &h262626FF
+    else
+        m.descriptionButton.color = &h3C3C3CFF
+        m.descriptionLabel.color = &hDDDDDDFF
+    end if
 
     m.buttons[0].toggleState = not m.top.playing ' toggleState false = play icon, true = pause icon
 

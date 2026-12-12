@@ -95,6 +95,7 @@ function Initialize()
     m.spinner = m.top.findNode("spinner")
     m.largePause = m.top.findNode("largePause")
     m.buttonRow = m.top.findNode("buttonRow")
+    m.descriptionPanel = m.top.findNode("descriptionPanel")
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.chapters = []
     m.fullScreenHint = m.top.findNode("fullScreenHint")
@@ -329,6 +330,17 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    if m.descriptionPanel.visible
+        if press and (key = RemoteKeys.Back or key = RemoteKeys.Ok)
+            m.descriptionPanel.visible = false
+            ArmAutoHide()
+        else if press and key = RemoteKeys.Up
+            m.descriptionPanel.CallFunc("Scroll", -1)
+        else if press and key = RemoteKeys.Down
+            m.descriptionPanel.CallFunc("Scroll", 1)
+        end if
+        return true
+    end if
     if m.chapterPanel.visible
         if press
             if key = RemoteKeys.Back
@@ -549,7 +561,7 @@ end function
 ' don't own (Play/Rev/Fwd/Replay/Back) so those fall through to the transport / play-pause / close.
 function HandleButtonsKey(key as string) as boolean
     if key = RemoteKeys.Left or key = RemoteKeys.Right
-        newIndex = PlayerCoordinatorLogic.NextButtonIndex(m.focusedButton, key, m.buttonRow.buttonCount)
+        newIndex = PlayerCoordinatorLogic.NextButtonIndex(m.focusedButton, key, m.buttonRow.buttonCount, m.buttonRow.descriptionPreview <> "")
         if newIndex = m.focusedButton
             ' clamped at the row's end: pulse the focused button so the press visibly lands somewhere.
             m.buttonRow.nudge = true
@@ -572,10 +584,28 @@ function ActivateButton(index as integer) as void
     else if index = PlayerCoordinatorLogic.PlayerButton.Minimize
         MinimizeReset()
         VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+    else if index = PlayerCoordinatorLogic.PlayerButton.Description
+        if m.descriptionPanel.text <> ""
+            m.autoHide.control = "stop"
+            m.descriptionPanel.CallFunc("ResetScroll")
+            m.descriptionPanel.visible = true
+        end if
     else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
         OpenChapterPanel()
     end if
     SyncFocus()
+end function
+
+function SetDescription(description as string) as void
+    m.descriptionPanel.visible = false
+    m.descriptionPanel.text = description.Trim()
+    ' Collapse line breaks in the preview so short first lines do not waste its two rows.
+    preview = description.Replace(Chr(13), "").Replace(Chr(10), " ").Replace(Chr(9), " ").Trim()
+    m.buttonRow.descriptionPreview = preview
+    if preview = "" and m.focusedButton = PlayerCoordinatorLogic.PlayerButton.Description
+        m.focusedButton = PlayerCoordinatorLogic.PlayerButton.PlayPause
+        SyncFocus()
+    end if
 end function
 
 function SetChapters(chapters as object) as void
@@ -756,6 +786,7 @@ end function
 
 ' Fade-out 0.3s linear (no-op if already hidden).
 function HideChrome() as void
+    m.descriptionPanel.visible = false
     DismissChapterPanel()
     if m.chromeMode = ChromeMode.Hidden or m.chromeMode = ChromeMode.FadingOut
         return
@@ -769,6 +800,7 @@ end function
 
 ' Hide the chrome immediately (no fade). Used on minimize so no UI lingers in the PiP window.
 function HideChromeNow() as void
+    m.descriptionPanel.visible = false
     DismissChapterPanel()
     m.chromeFadeIn.control = "stop"
     m.chromeFadeOut.control = "stop"
@@ -787,7 +819,7 @@ end function
 
 function OnAutoHideFire() as void
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
-    if not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
+    if not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
     end if
 end function
@@ -1203,6 +1235,7 @@ function PlayWithContent(contentNode as object)
 end function
 
 function StartVideoContentJob(videoContentNode as object)
+    SetDescription("")
     SetChapters([])
     if m.videoContentJob <> invalid
         m.videoContentJob.cancel = true
@@ -1264,6 +1297,7 @@ function OnVideoContentJobDone(event as object) as void
     if not isLive
         SetChapters(ValidArray(metadata.chapters))
     end if
+    SetDescription(ValidString(metadata.description))
     m.bifDisplay.tileSet = invalid
 
     ' anchor the live edge clock at the cushioned availabilityStartTime and start the 1s heartbeat: the brain
@@ -1565,6 +1599,7 @@ function OnClose() as void
         return
     end if
     m.onCloseCalled = true
+    SetDescription("")
     DismissChapterPanel()
     m.top.previousPlayer = invalid
     m.playbackTelemetry.SendSummary()
