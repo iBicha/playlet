@@ -34,6 +34,9 @@ import "pkg:/source/utils/Types.bs"
 
 ' Int values the coordinator pushes onto LoadBufferSpinner.mode. Kept local to avoid importing the component's
 ' .bs (which would collide on Init).
+const CHANNEL_PIP_TOP = 20
+const CHANNEL_LINK_FOCUSED_COLOR = &h9FE7FFFF
+
 enum SpinMode
     Off = 0
     Loading = 1
@@ -101,6 +104,8 @@ function Initialize()
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.chapters = []
     m.channelId = ""
+    m.channelName = ""
+    m.minimizeForChannel = false
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
     m.autoHide = m.top.findNode("autoHide")
@@ -618,11 +623,11 @@ end function
 
 function SetVideoChannel(channelId as string, name as string) as void
     m.channelId = channelId.Trim()
-    m.buttonRow.channelName = ""
+    m.channelName = ""
     if m.channelId <> ""
-        m.buttonRow.channelName = name.Trim()
-        if m.buttonRow.channelName = ""
-            m.buttonRow.channelName = Tr(Locale.ContextMenu.OpenChannel)
+        m.channelName = name.Trim()
+        if m.channelName = ""
+            m.channelName = Tr(Locale.ContextMenu.OpenChannel)
         end if
     else if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
         m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons
@@ -637,11 +642,14 @@ function OpenVideoChannel() as void
 
     channel = InvidiousContent.ToChannelContentNode(invalid, {
         authorId: m.channelId
-        author: m.buttonRow.channelName
+        author: m.channelName
     })
     HideChromeNow()
     if m.container.fullscreen
-        VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+        m.minimizeForChannel = true
+        if not VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+            m.minimizeForChannel = false
+        end if
     end if
     ChannelUtils.Open(channel, m.appController)
 end function
@@ -715,7 +723,11 @@ function SyncFocus() as void
     chromeShown = (m.chromeMode = ChromeMode.Shown or m.chromeMode = ChromeMode.FadingIn)
     m.buttonRow.transportMode = m.transport.transportMode
     m.buttonRow.rowFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons)
-    m.buttonRow.channelFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel)
+    if chromeShown and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
+        m.secondaryTitleLabel.color = CHANNEL_LINK_FOCUSED_COLOR
+    else
+        m.secondaryTitleLabel.color = &hFEFEFEFF
+    end if
     m.buttonRow.focusedIndex = m.focusedButton
     m.buttonRow.playing = (m.top.state = VideoState.Playing)
     m.trickPlayBar.focused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar)
@@ -1157,6 +1169,15 @@ function OnFullScreenChange() as void
     ' stays as-is) and hide chrome/spinner/pause now. Fires for the minimize button, external minimize, and a
     ' video that starts minimized.
     if not fullscreen
+        ' Keep this path for the reverse animation. Choose a new destination at the next minimize.
+        minRect = m.top.minRect
+        minY = minRect.y
+        if m.minimizeForChannel
+            minY = CHANNEL_PIP_TOP
+        end if
+        m.minimizeForChannel = false
+        translationInterpolator = m.top.findNode("translationInterpolator")
+        translationInterpolator.keyValue = [[0, 0], [minRect.x / 2, minY / 2], [minRect.x, minY]]
         if m.transport.transportMode <> TransportController.Mode.Idle
             m.transport.ResetTransport()
             ApplyTransport()
@@ -1353,6 +1374,7 @@ function OnVideoContentJobDone(event as object) as void
     LogDebug("Video description preview: videoId=", content.videoId, " characters=", description.Len())
     SetDescription(description)
     SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))
+    UpdateOverlayMeta()
     m.bifDisplay.tileSet = invalid
 
     ' anchor the live edge clock at the cushioned availabilityStartTime and start the 1s heartbeat: the brain
@@ -1541,6 +1563,9 @@ function UpdateOverlayMeta() as void
     title = ValidString(content.title)
     secondaryTitle = ValidString(content.secondaryTitle)
     m.titleLabel.text = title
+    if secondaryTitle = ""
+        secondaryTitle = m.channelName
+    end if
     m.secondaryTitleLabel.text = secondaryTitle
     ' the loading overlay shows the same title + secondary title while loading.
     m.spinner.title = title
