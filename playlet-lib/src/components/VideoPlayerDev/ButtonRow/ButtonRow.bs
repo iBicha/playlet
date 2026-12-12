@@ -16,8 +16,10 @@ function Init()
     ]
     m.centerCluster = m.top.findNode("CenterCluster")
     m.rightCluster = m.top.findNode("RightCluster")
+    m.chaptersButton = m.top.findNode("ChaptersButton")
+    m.chaptersLabel = m.top.findNode("ChaptersButtonLabel")
+    m.top.ObserveField("hasChapters", FuncName(LayoutClusters))
     LayoutClusters()
-    m.top.buttonCount = m.buttons.Count() ' coordinator reads this to clamp focus
 
     for each field in ["transportMode", "rowFocused", "focusedIndex", "playing"]
         m.top.ObserveField(field, FuncName(Repaint))
@@ -38,9 +40,18 @@ end function
 ' button auto-positions without hardcoded offsets.
 function LayoutClusters() as void
     LayoutButtons(m.centerCluster)
-    LayoutButtons(m.rightCluster)
     m.centerCluster.translation = [SCREEN_CENTER_X - ClusterWidth(m.centerCluster) / 2, ROW_Y]
-    m.rightCluster.translation = [TRACKBAR_RIGHT_X - ClusterWidth(m.rightCluster), ROW_Y]
+    m.chaptersButton.visible = m.top.hasChapters
+    m.chaptersButton.translation = [BUTTON_WIDTH + BUTTON_SPACING, 0]
+    rightWidth = BUTTON_WIDTH
+    buttonCount = m.buttons.Count()
+    if m.top.hasChapters
+        rightWidth += BUTTON_SPACING + m.chaptersButton.width
+        buttonCount += 1
+    end if
+    m.rightCluster.translation = [TRACKBAR_RIGHT_X - rightWidth, ROW_Y]
+    m.top.buttonCount = buttonCount
+    Repaint()
 end function
 
 function LayoutButtons(cluster as object) as void
@@ -67,4 +78,11 @@ function Repaint() as void
     for i = 0 to m.buttons.Count() - 1
         m.buttons[i].focused = m.top.rowFocused and i = m.top.focusedIndex
     end for
+    if m.top.rowFocused and m.top.focusedIndex = m.buttons.Count()
+        m.chaptersButton.color = &hDDDDDDFF
+        m.chaptersLabel.color = &h262626FF
+    else
+        m.chaptersButton.color = &h3C3C3CFF
+        m.chaptersLabel.color = &hDDDDDDFF
+    end if
 end function

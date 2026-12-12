@@ -25,6 +25,47 @@ namespace Tests
             return m.top.callFunc("TestSnapshot")
         end function
 
+        @describe("chapter navigation")
+
+        @it("opens on the playing chapter, dismisses with Back, and uses the existing pause-preserving seek")
+        function _()
+            m.top.duration = 100
+            m.top.position = 35
+            m.top.callFunc("TestSetChapters", [{ startMs: 0, title: "Intro" }, { startMs: 30000, title: "Topic" }])
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Right, true)
+            m.top.callFunc("TestKey", RemoteKeys.Right, true)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+
+            panel = m.top.findNode("chapterPanel")
+            m.assertTrue(panel.visible)
+            m.assertEqual(panel.selectedIndex, 1)
+            m.assertEqual(panel.labels[1], "0:30   Topic")
+            m.top.callFunc("TestKey", RemoteKeys.Back, true)
+            m.assertFalse(panel.visible)
+            m.assertEqual(m.top.seek, 0.0)
+
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.top.callFunc("TestSetState", VideoState.Paused)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.assertEqual(panel.selectedIndex, 0)
+            m.top.callFunc("TestKey", RemoteKeys.Down, true)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertFalse(panel.visible)
+            m.assertEqual(m.top.seek, 30.0)
+            m.top.callFunc("TestSetState", VideoState.Playing)
+            m.assertEqual(m.top.control, VideoControl.Pause)
+
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertTrue(panel.visible)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertFalse(panel.visible)
+
+            m.top.callFunc("TestKey", RemoteKeys.Left, true)
+            m.assertEqual(m.Snap().focusedButton, PlayerCoordinatorLogic.PlayerButton.Minimize)
+        end function
+
         @describe("device seam")
 
         @it("mock stands up the real coordinator (Init + OnNodeReady ran against the faked device)")
