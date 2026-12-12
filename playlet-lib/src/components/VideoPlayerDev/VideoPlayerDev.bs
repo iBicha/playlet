@@ -361,10 +361,8 @@ function OnKeyEvent(key as string, press as boolean) as boolean
         else if press and m.relatedVideos.Count() > 0
             if key = RemoteKeys.Ok
                 PlayRelatedVideo(m.relatedVideos[m.relatedPanel.selectedIndex])
-            else if key = RemoteKeys.Up
-                m.relatedPanel.selectedIndex = MathUtils.Max(0, m.relatedPanel.selectedIndex - 1)
-            else if key = RemoteKeys.Down
-                m.relatedPanel.selectedIndex = MathUtils.Min(m.relatedVideos.Count() - 1, m.relatedPanel.selectedIndex + 1)
+            else
+                m.relatedPanel.CallFunc("Move", key)
             end if
         end if
         return true
@@ -401,7 +399,6 @@ function OnKeyEvent(key as string, press as boolean) as boolean
     if press and CanFocusInteract()
         if key = RemoteKeys.Down and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar
             m.autoHide.control = "stop"
-            m.relatedPanel.heading = Tr(Locale.VideoPlayer.RelatedVideos)
             m.relatedPanel.selectedIndex = 0
             m.relatedPanel.visible = true
             return true
@@ -652,7 +649,6 @@ function SetRelatedVideos(items as object, currentId as string) as void
     m.relatedPanel.visible = false
     m.relatedVideos = []
     seen = {}
-    labels = []
     for each item in ValidArray(items)
         if not IsAssociativeArray(item)
             continue for
@@ -664,16 +660,8 @@ function SetRelatedVideos(items as object, currentId as string) as void
         end if
         seen[id] = true
         m.relatedVideos.Push(item)
-        author = ValidString(item.author).Trim()
-        if author <> ""
-            title += "  •  " + author
-        end if
-        labels.Push(title)
     end for
-    if labels.Count() = 0
-        labels.Push(Tr(Locale.VideoPlayer.NoRelatedVideos))
-    end if
-    m.relatedPanel.labels = labels
+    m.relatedPanel.items = m.relatedVideos
 end function
 
 function PlayRelatedVideo(video as object) as void
@@ -1476,6 +1464,9 @@ function OnVideoContentJobDone(event as object) as void
     SetRelatedVideos(metadata.relatedVideos, videoId)
     if m.relatedVideos.Count() = 0
         SetRelatedVideos(metadata.recommendedVideos, videoId)
+    end if
+    if m.relatedVideos.Count() > 0
+        m.relatedPanel.instance = ValidString(m.invidious@.GetInstance())
     end if
     LogDebug("Related video entries: videoId=", videoId, " count=", m.relatedVideos.Count())
     SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))

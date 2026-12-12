@@ -74,18 +74,26 @@ namespace Tests
         function _()
             m.top.callFunc("TestSetRelatedVideos", [
                 { videoId: "current", title: "Currently playing" }
-                { videoId: "first", title: "First", author: "Creator" }
+                { videoId: "first", title: "First", viewCountText: "1,000 views", lengthText: "3:42" }
                 { videoId: "first", title: "Duplicate" }
                 { videoId: "second", title: "Second" }
+                { videoId: "third", title: "Third" }
+                { videoId: "fourth", title: "Fourth" }
             ], "current")
             m.top.callFunc("TestKey", RemoteKeys.Up, true)
             m.top.callFunc("TestKey", RemoteKeys.Down, true)
             panel = m.top.findNode("relatedPanel")
             m.assertTrue(panel.visible)
-            m.assertEqual(panel.labels.Count(), 2)
-            m.assertEqual(panel.labels[1], "Second")
-            m.top.callFunc("TestKey", RemoteKeys.Down, true)
+            m.assertEqual(panel.items.Count(), 4)
+            m.assertEqual(panel.items[1].title, "Second")
+            card = panel.findNode("relatedCard0")
+            m.assertEqual(card.findNode("views").text, "1,000 views")
+            m.assertEqual(card.findNode("duration").text, "3:42")
+            m.assertTrue(card.thumbnail <> "")
+            m.top.callFunc("TestKey", RemoteKeys.Right, true)
             m.assertEqual(panel.selectedIndex, 1)
+            m.top.callFunc("TestKey", RemoteKeys.Down, true)
+            m.assertEqual(panel.selectedIndex, 3)
             m.top.callFunc("TestKey", RemoteKeys.Back, true)
             m.assertFalse(panel.visible)
             m.assertTrue(m.top.findNode("trickPlayBar").focused)
@@ -100,7 +108,7 @@ namespace Tests
             m.top.callFunc("TestKey", RemoteKeys.Down, true)
             panel = m.top.findNode("relatedPanel")
             m.assertTrue(panel.visible)
-            m.assertEqual(panel.labels[0], "No related videos available")
+            m.assertTrue(panel.findNode("emptyMessage").visible)
             m.top.callFunc("TestKey", RemoteKeys.Down, true)
             m.top.callFunc("TestKey", RemoteKeys.Ok, true)
             m.assertEqual(panel.selectedIndex, 0)
