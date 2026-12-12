@@ -35,7 +35,6 @@ import "pkg:/source/utils/Types.bs"
 ' Int values the coordinator pushes onto LoadBufferSpinner.mode. Kept local to avoid importing the component's
 ' .bs (which would collide on Init).
 const CHANNEL_PIP_TOP = 20
-const CHANNEL_LINK_FOCUSED_COLOR = &h9FE7FFFF
 
 enum SpinMode
     Off = 0
@@ -93,6 +92,7 @@ function Initialize()
     ' cache the renderer components + timers/anims; the tree is built once, then only fields flip.
     m.chrome = m.top.findNode("Chrome")
     m.titleLabel = m.top.findNode("titleLabel")
+    m.channelHighlight = m.top.findNode("channelHighlight")
     m.secondaryTitleLabel = m.top.findNode("secondaryTitleLabel")
     m.clock = m.top.findNode("clock")
     m.bifDisplay = m.top.findNode("bifDisplay")
@@ -106,6 +106,7 @@ function Initialize()
     m.channelId = ""
     m.channelName = ""
     m.minimizeForChannel = false
+    m.channelScreen = invalid
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
     m.autoHide = m.top.findNode("autoHide")
@@ -651,7 +652,37 @@ function OpenVideoChannel() as void
             m.minimizeForChannel = false
         end if
     end if
-    ChannelUtils.Open(channel, m.appController)
+    StopWatchingChannelScreen()
+    m.channelScreen = ChannelUtils.Open(channel, m.appController)
+    m.channelScreen.ObserveFieldScoped("dispose", FuncName(OnVideoChannelClosed))
+end function
+
+function StopWatchingChannelScreen() as void
+    if m.channelScreen <> invalid
+        m.channelScreen.UnobserveFieldScoped("dispose")
+        m.channelScreen = invalid
+    end if
+end function
+
+function OnVideoChannelClosed() as void
+    StopWatchingChannelScreen()
+    if m.onCloseCalled or m.container.fullscreen
+        return
+    end if
+
+    ' Back can close the page before the shrink animation finishes.
+    m.minimize.control = "stop"
+    minRect = m.top.minRect
+    m.top.width = minRect.width
+    m.top.height = minRect.height
+    m.top.translation = [minRect.x, minRect.y]
+    SetMinimizeTranslation(minRect.y)
+end function
+
+function SetMinimizeTranslation(y as float) as void
+    x = m.top.minRect.x
+    interp = m.top.findNode("translationInterpolator")
+    interp.keyValue = [[0, 0], [x / 2, y / 2], [x, y]]
 end function
 
 function SetDescription(description as string) as void
@@ -723,8 +754,10 @@ function SyncFocus() as void
     chromeShown = (m.chromeMode = ChromeMode.Shown or m.chromeMode = ChromeMode.FadingIn)
     m.buttonRow.transportMode = m.transport.transportMode
     m.buttonRow.rowFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons)
-    if chromeShown and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
-        m.secondaryTitleLabel.color = CHANNEL_LINK_FOCUSED_COLOR
+    channelFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel)
+    m.channelHighlight.visible = channelFocused
+    if channelFocused
+        m.secondaryTitleLabel.color = &h202020FF
     else
         m.secondaryTitleLabel.color = &hFEFEFEFF
     end if
@@ -1176,8 +1209,7 @@ function OnFullScreenChange() as void
             minY = CHANNEL_PIP_TOP
         end if
         m.minimizeForChannel = false
-        translationInterpolator = m.top.findNode("translationInterpolator")
-        translationInterpolator.keyValue = [[0, 0], [minRect.x / 2, minY / 2], [minRect.x, minY]]
+        SetMinimizeTranslation(minY)
         if m.transport.transportMode <> TransportController.Mode.Idle
             m.transport.ResetTransport()
             ApplyTransport()
@@ -1679,6 +1711,7 @@ function OnClose() as void
         return
     end if
     m.onCloseCalled = true
+    StopWatchingChannelScreen()
     SetDescription("")
     DismissChapterPanel()
     m.top.previousPlayer = invalid
