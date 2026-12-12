@@ -11,10 +11,12 @@ import "pkg:/components/VideoPlayerDev/SponsorBlockController.bs"
 import "pkg:/components/VideoPlayerDev/TransportController.bs"
 import "pkg:/components/VideoPlayerDev/VideoNode.bs"
 import "pkg:/components/VideoQueue/VideoQueueUtils.bs"
+import "pkg:/source/utils/FocusManagement.bs"
 import "pkg:/source/utils/Locale.bs"
 import "pkg:/source/utils/Logging.bs"
 import "pkg:/source/utils/RemoteKeys.bs"
 import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/TimeUtils.bs"
 import "pkg:/source/utils/Types.bs"
 
 ' Coordinator for the custom video player. extends Video, enableUI=false.
@@ -93,6 +95,11 @@ function Initialize()
     m.spinner = m.top.findNode("spinner")
     m.largePause = m.top.findNode("largePause")
     m.buttonRow = m.top.findNode("buttonRow")
+    m.chapterPanel = m.top.findNode("chapterPanel")
+    m.chapterList = m.chapterPanel.findNode("chapterList")
+    m.chapterList.UnobserveField("itemSelected")
+    m.chapterList.ObserveField("itemSelected", FuncName(OnChapterSelected))
+    m.chapters = []
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
     m.autoHide = m.top.findNode("autoHide")
@@ -325,6 +332,15 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    if m.chapterPanel.visible
+        ' The list consumes navigation and Select. Keep unhandled keys out of the transport while it has focus.
+        if press and key = RemoteKeys.Back
+            DismissChapterPanel()
+            ArmAutoHide()
+        end if
+        return true
+    end if
+
     ' The SponsorBlock manual-skip notice outranks the focus tiers: while it is armed and on screen, OK does
     ' what the notice says (skip) no matter which tier holds focus, and Back dismisses the notice (the escape
     ' hatch for "I don't want to skip") instead of acting on the player.
@@ -552,8 +568,74 @@ function ActivateButton(index as integer) as void
     else if index = PlayerCoordinatorLogic.PlayerButton.Minimize
         MinimizeReset()
         VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+    else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
+        OpenChapterPanel()
     end if
     SyncFocus()
+end function
+
+function SetChapters(chapters as object) as void
+    DismissChapterPanel()
+    m.chapters = chapters
+    m.trickPlayBar.chapters = chapters
+    m.buttonRow.hasChapters = chapters.Count() >= 2
+    m.focusedButton = PlayerCoordinatorLogic.ClampButtonIndex(m.focusedButton, m.buttonRow.buttonCount)
+    SyncFocus()
+end function
+
+function OpenChapterPanel() as void
+    if m.chapters.Count() < 2 or m.transport.isLive
+        return
+    end if
+
+    listContent = CreateObject("roSGNode", "ContentNode")
+    activeIndex = 0
+    positionMs = Int(m.top.position * 1000)
+    for i = 0 to m.chapters.Count() - 1
+        chapter = m.chapters[i]
+        timestamp = TimeUtils.GetFormattedTime(chapter.startMs \ 1000)
+        if timestamp = ""
+            timestamp = "0:00"
+        end if
+        item = listContent.CreateChild("ContentNode")
+        item.title = timestamp + "   " + chapter.title
+        if chapter.startMs <= positionMs
+            activeIndex = i
+        end if
+    end for
+
+    m.autoHide.control = "stop"
+    m.chapterList.content = listContent
+    m.chapterPanel.visible = true
+    m.chapterList.jumpToItem = activeIndex
+    NodeSetFocus(m.chapterList, true)
+end function
+
+function OnChapterSelected(event as object) as void
+    SelectChapter(event.getData())
+end function
+
+function SelectChapter(index as integer) as void
+    if not m.chapterPanel.visible or index < 0 or index >= m.chapters.Count()
+        return
+    end if
+
+    seekSeconds = m.chapters[index].startMs / 1000.0
+    DismissChapterPanel()
+    m.top.setSeek = seekSeconds
+    ArmAutoHide()
+end function
+
+function DismissChapterPanel() as void
+    if not m.chapterPanel.visible
+        return
+    end if
+
+    if m.chapterList.HasFocus() and not m.onCloseCalled
+        NodeSetFocus(m.top, true)
+    end if
+    m.chapterPanel.visible = false
+    m.chapterList.content = invalid
 end function
 
 ' Push the focus state to the renderers. The button row highlights its focused button while the BUTTON tier
@@ -684,6 +766,7 @@ end function
 
 ' Fade-out 0.3s linear (no-op if already hidden).
 function HideChrome() as void
+    DismissChapterPanel()
     if m.chromeMode = ChromeMode.Hidden or m.chromeMode = ChromeMode.FadingOut
         return
     end if
@@ -696,6 +779,7 @@ end function
 
 ' Hide the chrome immediately (no fade). Used on minimize so no UI lingers in the PiP window.
 function HideChromeNow() as void
+    DismissChapterPanel()
     m.chromeFadeIn.control = "stop"
     m.chromeFadeOut.control = "stop"
     m.autoHide.control = "stop"
@@ -713,7 +797,7 @@ end function
 
 function OnAutoHideFire() as void
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
-    if m.transport.transportMode = TransportController.Mode.Idle
+    if not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
     end if
 end function
@@ -1129,6 +1213,7 @@ function PlayWithContent(contentNode as object)
 end function
 
 function StartVideoContentJob(videoContentNode as object)
+    SetChapters([])
     if m.videoContentJob <> invalid
         m.videoContentJob.cancel = true
     end if
@@ -1186,6 +1271,9 @@ function OnVideoContentJobDone(event as object) as void
     ' The seekable depth keeps the rewind floor on the manifest's listed segments (see Innertube.GetLiveTimeline).
     m.transport.SetLiveDvrWindow(ValidInt(metadata.liveSeekableWindowSec) * 1000)
     m.trickPlayBar.isLive = isLive
+    if not isLive
+        SetChapters(ValidArray(metadata.chapters))
+    end if
     m.bifDisplay.tileSet = invalid
 
     ' anchor the live edge clock at the cushioned availabilityStartTime and start the 1s heartbeat: the brain
@@ -1487,6 +1575,8 @@ function OnClose() as void
         return
     end if
     m.onCloseCalled = true
+    DismissChapterPanel()
+    m.chapterList.UnobserveField("itemSelected")
     m.top.previousPlayer = invalid
     m.playbackTelemetry.SendSummary()
 

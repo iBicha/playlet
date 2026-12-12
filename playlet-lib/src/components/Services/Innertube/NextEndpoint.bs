@@ -2,6 +2,7 @@ import "pkg:/components/Services/Innertube/Context.bs"
 import "pkg:/components/Services/Innertube/Parser.bs"
 import "pkg:/components/Services/Innertube/protos/params.proto.gen.bs"
 import "pkg:/source/services/HttpClient.bs"
+import "pkg:/source/utils/ChapterMarkers.bs"
 import "pkg:/source/utils/Logging.bs"
 import "pkg:/source/utils/ObjectUtils.bs"
 import "pkg:/source/utils/Types.bs"
@@ -61,6 +62,11 @@ namespace Innertube
         ' next video, after showing the error dialog.
         if parsedResponse.error <> invalid
             return parsedResponse
+        end if
+
+        chapters = ChapterMarkers.Normalize(ChapterMarkers.ParseStructured(payload), ValidInt(parsedResponse.lengthSeconds) * 1000)
+        if chapters.Count() >= 2
+            parsedResponse["chapters"] = chapters
         end if
 
         if StringUtils.IsNullOrEmpty(parsedResponse.title)
