@@ -11,9 +11,9 @@ import "pkg:/components/VideoPlayerDev/SponsorBlockController.bs"
 import "pkg:/components/VideoPlayerDev/TransportController.bs"
 import "pkg:/components/VideoPlayerDev/VideoNode.bs"
 import "pkg:/components/VideoQueue/VideoQueueUtils.bs"
-import "pkg:/source/utils/FocusManagement.bs"
 import "pkg:/source/utils/Locale.bs"
 import "pkg:/source/utils/Logging.bs"
+import "pkg:/source/utils/MathUtils.bs"
 import "pkg:/source/utils/RemoteKeys.bs"
 import "pkg:/source/utils/StringUtils.bs"
 import "pkg:/source/utils/TimeUtils.bs"
@@ -96,9 +96,6 @@ function Initialize()
     m.largePause = m.top.findNode("largePause")
     m.buttonRow = m.top.findNode("buttonRow")
     m.chapterPanel = m.top.findNode("chapterPanel")
-    m.chapterList = m.chapterPanel.findNode("chapterList")
-    m.chapterList.UnobserveField("itemSelected")
-    m.chapterList.ObserveField("itemSelected", FuncName(OnChapterSelected))
     m.chapters = []
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
@@ -333,10 +330,17 @@ end function
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
     if m.chapterPanel.visible
-        ' The list consumes navigation and Select. Keep unhandled keys out of the transport while it has focus.
-        if press and key = RemoteKeys.Back
-            DismissChapterPanel()
-            ArmAutoHide()
+        if press
+            if key = RemoteKeys.Back
+                DismissChapterPanel()
+                ArmAutoHide()
+            else if key = RemoteKeys.Ok
+                SelectChapter(m.chapterPanel.selectedIndex)
+            else if key = RemoteKeys.Up
+                m.chapterPanel.selectedIndex = MathUtils.Max(0, m.chapterPanel.selectedIndex - 1)
+            else if key = RemoteKeys.Down
+                m.chapterPanel.selectedIndex = MathUtils.Min(m.chapters.Count() - 1, m.chapterPanel.selectedIndex + 1)
+            end if
         end if
         return true
     end if
@@ -588,7 +592,7 @@ function OpenChapterPanel() as void
         return
     end if
 
-    listContent = CreateObject("roSGNode", "ContentNode")
+    labels = []
     activeIndex = 0
     positionMs = Int(m.top.position * 1000)
     for i = 0 to m.chapters.Count() - 1
@@ -597,22 +601,16 @@ function OpenChapterPanel() as void
         if timestamp = ""
             timestamp = "0:00"
         end if
-        item = listContent.CreateChild("ContentNode")
-        item.title = timestamp + "   " + chapter.title
+        labels.Push(timestamp + "   " + chapter.title)
         if chapter.startMs <= positionMs
             activeIndex = i
         end if
     end for
 
     m.autoHide.control = "stop"
-    m.chapterList.content = listContent
+    m.chapterPanel.labels = labels
+    m.chapterPanel.selectedIndex = activeIndex
     m.chapterPanel.visible = true
-    m.chapterList.jumpToItem = activeIndex
-    NodeSetFocus(m.chapterList, true)
-end function
-
-function OnChapterSelected(event as object) as void
-    SelectChapter(event.getData())
 end function
 
 function SelectChapter(index as integer) as void
@@ -627,15 +625,7 @@ function SelectChapter(index as integer) as void
 end function
 
 function DismissChapterPanel() as void
-    if not m.chapterPanel.visible
-        return
-    end if
-
-    if m.chapterList.HasFocus() and not m.onCloseCalled
-        NodeSetFocus(m.top, true)
-    end if
     m.chapterPanel.visible = false
-    m.chapterList.content = invalid
 end function
 
 ' Push the focus state to the renderers. The button row highlights its focused button while the BUTTON tier
@@ -1576,7 +1566,6 @@ function OnClose() as void
     end if
     m.onCloseCalled = true
     DismissChapterPanel()
-    m.chapterList.UnobserveField("itemSelected")
     m.top.previousPlayer = invalid
     m.playbackTelemetry.SendSummary()
 
