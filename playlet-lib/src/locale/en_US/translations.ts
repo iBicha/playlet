@@ -969,6 +969,14 @@
         <translation>Description</translation>
     </message>
     <message>
+        <source>Related</source>
+        <translation>Related</translation>
+    </message>
+    <message>
+        <source>Related videos</source>
+        <translation>Related videos</translation>
+    </message>
+    <message>
         <source>Video description</source>
         <translation>Video description</translation>
     </message>
