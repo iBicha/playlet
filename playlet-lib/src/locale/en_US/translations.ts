@@ -965,6 +965,10 @@
         <translation>Press Options (*) for full screen</translation>
     </message>
     <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
         <source>Video description</source>
         <translation>Video description</translation>
     </message>

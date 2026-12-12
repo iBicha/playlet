@@ -46,6 +46,24 @@ namespace Tests
             m.assertEqual(m.Snap().focusedButton, PlayerCoordinatorLogic.PlayerButton.PlayPause)
         end function
 
+        @it("moves from the description up to the channel and back down")
+        function _()
+            m.top.callFunc("TestSetDescription", "Example description", "UCexample")
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Left, true)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+
+            row = m.top.findNode("buttonRow")
+            m.assertTrue(row.channelFocused)
+            m.assertEqual(row.channelName, "Example channel")
+            m.top.callFunc("TestKey", RemoteKeys.Down, true)
+            m.assertFalse(row.channelFocused)
+            m.assertEqual(m.Snap().focusedButton, PlayerCoordinatorLogic.PlayerButton.Description)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertTrue(m.top.findNode("descriptionPanel").visible)
+        end function
+
         @describe("chapter navigation")
 
         @it("opens on the playing chapter, dismisses with Back, and uses the existing pause-preserving seek")

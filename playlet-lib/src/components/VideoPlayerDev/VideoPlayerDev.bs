@@ -1,8 +1,10 @@
+import "pkg:/components/ChannelView/ChannelUtils.bs"
 import "pkg:/components/ContentNode/ProfileContentAuthTokenUtils.types.bs"
 import "pkg:/components/Dialog/DialogUtils.bs"
 import "pkg:/components/JobSystem/Jobs.bs"
 import "pkg:/components/JobSystem/JobSystem.bs"
 import "pkg:/components/Services/Innertube/Constants.bs"
+import "pkg:/components/Services/Invidious/InvidiousToContentNode.bs"
 import "pkg:/components/VideoPlayer/Lounge.bs"
 import "pkg:/components/VideoPlayerDev/ErrorDialogController.bs"
 import "pkg:/components/VideoPlayerDev/PlaybackTelemetry.bs"
@@ -98,6 +100,7 @@ function Initialize()
     m.descriptionPanel = m.top.findNode("descriptionPanel")
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.chapters = []
+    m.channelId = ""
     m.fullScreenHint = m.top.findNode("fullScreenHint")
 
     m.autoHide = m.top.findNode("autoHide")
@@ -371,6 +374,23 @@ function OnKeyEvent(key as string, press as boolean) as boolean
     ' BAR tier takes Up (back to the buttons) and lets the transport keys through. Rev/Fwd/Replay are not owned
     ' by the buttons, so they fall through to the transport and move focus to the bar.
     if press and CanFocusInteract()
+        if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
+            if key = RemoteKeys.Down
+                SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Buttons)
+                return true
+            else if key = RemoteKeys.Ok
+                OpenVideoChannel()
+                return true
+            else if key = RemoteKeys.Up or key = RemoteKeys.Left or key = RemoteKeys.Right
+                ArmAutoHide()
+                return true
+            end if
+        else if key = RemoteKeys.Up and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons and m.channelId <> ""
+            if m.focusedButton = PlayerCoordinatorLogic.PlayerButton.Description or m.buttonRow.descriptionPreview = ""
+                SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Channel)
+                return true
+            end if
+        end if
         ' Up/Down move between the two tiers; a no-op at the ends is still consumed — Up at the top tier
         ' (the buttons) pulses the focused button so the press visibly lands somewhere.
         if key = RemoteKeys.Up or key = RemoteKeys.Down
@@ -596,6 +616,36 @@ function ActivateButton(index as integer) as void
     SyncFocus()
 end function
 
+function SetVideoChannel(channelId as string, name as string) as void
+    m.channelId = channelId.Trim()
+    m.buttonRow.channelName = ""
+    if m.channelId <> ""
+        m.buttonRow.channelName = name.Trim()
+        if m.buttonRow.channelName = ""
+            m.buttonRow.channelName = Tr(Locale.ContextMenu.OpenChannel)
+        end if
+    else if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
+        m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons
+        SyncFocus()
+    end if
+end function
+
+function OpenVideoChannel() as void
+    if m.channelId = ""
+        return
+    end if
+
+    channel = InvidiousContent.ToChannelContentNode(invalid, {
+        authorId: m.channelId
+        author: m.buttonRow.channelName
+    })
+    HideChromeNow()
+    if m.container.fullscreen
+        VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
+    end if
+    ChannelUtils.Open(channel, m.appController)
+end function
+
 function SetDescription(description as string) as void
     m.descriptionPanel.visible = false
     m.descriptionPanel.text = description.Trim()
@@ -665,6 +715,7 @@ function SyncFocus() as void
     chromeShown = (m.chromeMode = ChromeMode.Shown or m.chromeMode = ChromeMode.FadingIn)
     m.buttonRow.transportMode = m.transport.transportMode
     m.buttonRow.rowFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons)
+    m.buttonRow.channelFocused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel)
     m.buttonRow.focusedIndex = m.focusedButton
     m.buttonRow.playing = (m.top.state = VideoState.Playing)
     m.trickPlayBar.focused = chromeShown and (m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar)
@@ -1235,6 +1286,7 @@ function PlayWithContent(contentNode as object)
 end function
 
 function StartVideoContentJob(videoContentNode as object)
+    SetVideoChannel("", "")
     SetDescription("")
     SetChapters([])
     if m.videoContentJob <> invalid
@@ -1300,6 +1352,7 @@ function OnVideoContentJobDone(event as object) as void
     description = ValidString(metadata.description)
     LogDebug("Video description preview: videoId=", content.videoId, " characters=", description.Len())
     SetDescription(description)
+    SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))
     m.bifDisplay.tileSet = invalid
 
     ' anchor the live edge clock at the cushioned availabilityStartTime and start the 1s heartbeat: the brain
