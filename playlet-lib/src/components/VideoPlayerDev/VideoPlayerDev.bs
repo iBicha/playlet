@@ -35,6 +35,9 @@ import "pkg:/source/utils/Types.bs"
 ' Int values the coordinator pushes onto LoadBufferSpinner.mode. Kept local to avoid importing the component's
 ' .bs (which would collide on Init).
 const CHANNEL_PIP_TOP = 20
+const SIDE_PANEL_VIDEO_WIDTH = 854
+const SIDE_PANEL_VIDEO_HEIGHT = 480
+const SIDE_PANEL_VIDEO_TOP = 120
 
 enum SpinMode
     Off = 0
@@ -106,6 +109,12 @@ function Initialize()
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.relatedPanel = m.top.findNode("relatedPanel")
     m.commentsPanel = m.top.findNode("commentsPanel")
+    m.sidePanelMatte = m.top.findNode("sidePanelMatte")
+    m.sidePanelActive = false
+    for each panel in [m.chapterPanel, m.commentsPanel]
+        panel.UnobserveField("visible")
+        panel.ObserveField("visible", FuncName(SyncSidePanelLayout))
+    end for
     m.relatedVideos = []
     m.chapters = []
     m.channelId = ""
@@ -807,6 +816,31 @@ function SelectChapter(index as integer) as void
     DismissChapterPanel()
     m.top.setSeek = seekSeconds
     ArmAutoHide()
+end function
+
+function SyncSidePanelLayout() as void
+    active = m.chapterPanel.visible or m.commentsPanel.visible
+    if active = m.sidePanelActive
+        return
+    end if
+
+    m.sidePanelActive = active
+    m.sidePanelMatte.visible = active
+    if active
+        m.minimize.control = "stop"
+        m.top.width = SIDE_PANEL_VIDEO_WIDTH
+        m.top.height = SIDE_PANEL_VIDEO_HEIGHT
+        m.top.translation = [0, SIDE_PANEL_VIDEO_TOP]
+        m.chrome.visible = false
+        m.largePause.cancel = true
+    else if m.container.fullscreen
+        rect = m.top.maxRect
+        m.top.width = rect.width
+        m.top.height = rect.height
+        m.top.translation = [rect.x, rect.y]
+        m.chrome.visible = m.chromeMode <> ChromeMode.Hidden
+        SyncFocus()
+    end if
 end function
 
 function DismissChapterPanel() as void

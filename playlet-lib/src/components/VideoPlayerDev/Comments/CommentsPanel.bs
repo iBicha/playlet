@@ -114,7 +114,9 @@ function UpdateRows() as void
     for each comment in m.comments
         thread = m.threads[comment.id]
         expanded = thread <> invalid and thread.expanded
-        rows.Push({ comment: comment, expanded: expanded })
+        parent = { comment: comment, expanded: expanded }
+        rows.Push(parent)
+        parentIndex = rows.Count() - 1
         if not expanded
             continue for
         end if
@@ -128,6 +130,11 @@ function UpdateRows() as void
         else if thread.continuation <> ""
             rows.Push({ label: Tr(Locale.VideoPlayer.MoreReplies), indented: true, action: "moreReplies", parent: comment })
         end if
+        last = rows.Count() - 1
+        parent.branchStart = last > parentIndex
+        for i = parentIndex + 1 to last - 1
+            rows[i].branchContinues = true
+        end for
     end for
 
     if m.job <> invalid and m.requestParent = ""
