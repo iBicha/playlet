@@ -2,6 +2,7 @@ import "pkg:/components/Services/Innertube/Context.bs"
 import "pkg:/components/Services/Innertube/Parser.bs"
 import "pkg:/components/Services/Innertube/protos/params.proto.gen.bs"
 import "pkg:/source/services/HttpClient.bs"
+import "pkg:/source/utils/ChapterMarkers.bs"
 import "pkg:/source/utils/Logging.bs"
 import "pkg:/source/utils/ObjectUtils.bs"
 import "pkg:/source/utils/Types.bs"
@@ -40,6 +41,21 @@ namespace Innertube
             return parsedResponse
         end if
 
+        if parsedResponse.error = invalid and ValidString(parsedResponse.description).Trim() = ""
+            parsedResponse["description"] = ParseWatchDescription(payload)
+        end if
+
+        if parsedResponse.error = invalid
+            relatedFeed = ObjectUtils.Dig(payload, ["contents", "twoColumnWatchNextResults", "secondaryResults", "secondaryResults", "results"])
+            feeds = Innertube.ParseResponseDataForFeeds(relatedFeed, {
+                request: request
+                noContainers: true
+            })
+            if feeds.Count() > 0
+                parsedResponse["relatedVideos"] = ValidArray(feeds[0].items)
+            end if
+        end if
+
         playerOverlayRenderer = ObjectUtils.Dig(payload, ["playerOverlays", "playerOverlayRenderer"])
         if not IsAssociativeArray(playerOverlayRenderer)
             LogWarn("Invalid playerOverlayRenderer", playerOverlayRenderer)
@@ -63,6 +79,11 @@ namespace Innertube
             return parsedResponse
         end if
 
+        chapters = ChapterMarkers.Normalize(ChapterMarkers.ParseStructured(payload), ValidInt(parsedResponse.lengthSeconds) * 1000)
+        if chapters.Count() >= 2
+            parsedResponse["chapters"] = chapters
+        end if
+
         if StringUtils.IsNullOrEmpty(parsedResponse.title)
             title = ParseText(ObjectUtils.Dig(playerOverlayRenderer, ["videoDetails", "playerOverlayVideoDetailsRenderer", "title"]))
             if not StringUtils.IsNullOrEmpty(title)
@@ -78,6 +99,46 @@ namespace Innertube
         end if
 
         return parsedResponse
+    end function
+
+    ' The TV player response can omit shortDescription. The already-fetched WEB watch response
+    ' exposes the full text either in the description panel or in the older secondary-info renderer.
+    function ParseWatchDescription(payload as object) as string
+        for each panel in ValidArray(payload.engagementPanels)
+            items = ObjectUtils.Dig(panel, ["engagementPanelSectionListRenderer", "content", "structuredDescriptionContentRenderer", "items"])
+            for each item in ValidArray(items)
+                body = ObjectUtils.Dig(item, ["expandableVideoDescriptionBodyRenderer"])
+                if IsAssociativeArray(body)
+                    text = ReadWatchDescription(body.attributedDescriptionBodyText, body.descriptionBodyText)
+                    if text <> ""
+                        return text
+                    end if
+                end if
+            end for
+        end for
+
+        for each layout in ["twoColumnWatchNextResults", "singleColumnWatchNextResults"]
+            contents = ObjectUtils.Dig(payload, ["contents", layout, "results", "results", "contents"])
+            for each item in ValidArray(contents)
+                info = ObjectUtils.Dig(item, ["videoSecondaryInfoRenderer"])
+                if IsAssociativeArray(info)
+                    text = ReadWatchDescription(info.attributedDescription, info.description)
+                    if text <> ""
+                        return text
+                    end if
+                end if
+            end for
+        end for
+
+        return ""
+    end function
+
+    function ReadWatchDescription(attributed as dynamic, legacy as dynamic) as string
+        text = ValidString(ObjectUtils.Dig(attributed, ["content"])).Trim()
+        if text = ""
+            return ParseText(legacy).Trim()
+        end if
+        return text
     end function
 
 end namespace

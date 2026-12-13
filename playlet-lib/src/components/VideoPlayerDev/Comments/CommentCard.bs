@@ -1,0 +1,62 @@
+import "pkg:/source/utils/Types.bs"
+
+const CARD_WIDTH = 394
+const REPLY_INDENT = 28
+
+function Init()
+    m.border = m.top.findNode("border")
+    m.background = m.top.findNode("background")
+    m.username = m.top.findNode("username")
+    m.body = m.top.findNode("commentBody")
+    m.icon = m.top.findNode("replyIcon")
+    m.plus = m.top.findNode("replyPlus")
+    m.branchStart = m.top.findNode("branchStart")
+    m.branchStem = m.top.findNode("branchStem")
+    m.branchElbow = m.top.findNode("branchElbow")
+    UpdateFocus()
+end function
+
+function ShowRow(row as object) as void
+    indent = 0
+    if row.indented = true
+        indent = REPLY_INDENT
+    end if
+    m.top.translation = [indent, m.top.translation[1]]
+    m.branchStart.visible = ValidBool(row.branchStart)
+    m.branchStem.visible = ValidBool(row.indented)
+    m.branchElbow.visible = m.branchStem.visible
+    m.branchStem.height = 70
+    if row.branchContinues = true
+        m.branchStem.height = 146
+    end if
+    width = CARD_WIDTH - indent
+    m.border.width = width
+    m.background.width = width - 4
+
+    isComment = IsAssociativeArray(row.comment)
+    m.username.visible = isComment
+    m.icon.visible = false
+    m.plus.visible = not ValidBool(row.expanded)
+    m.icon.translation = [width - 49, 5]
+    m.username.width = width - 72
+    m.body.width = width - 36
+    if isComment
+        m.icon.visible = ValidString(row.comment.replyToken) <> ""
+        m.username.text = ValidString(row.comment.author)
+        m.body.text = ValidString(row.comment.body)
+        m.body.translation = [18, 32]
+    else
+        m.body.text = ValidString(row.label)
+        m.body.translation = [18, 38]
+    end if
+end function
+
+function UpdateFocus() as void
+    if m.top.focused
+        m.border.color = &hBFE3FFFF
+        m.background.color = &h36536DFF
+    else
+        m.border.color = &h606770FF
+        m.background.color = &h24282EFF
+    end if
+end function

@@ -77,6 +77,46 @@
         <translation>Subscriptions</translation>
     </message>
     <message>
+        <source>Subscribed channels</source>
+        <translation>Subscribed channels</translation>
+    </message>
+    <message>
+        <source>Loading subscribed channels...</source>
+        <translation>Loading subscribed channels...</translation>
+    </message>
+    <message>
+        <source>Sign in to view your subscribed channels.</source>
+        <translation>Sign in to view your subscribed channels.</translation>
+    </message>
+    <message>
+        <source>Choose a profile to use your YouTube or Invidious subscriptions.</source>
+        <translation>Choose a profile to use your YouTube or Invidious subscriptions.</translation>
+    </message>
+    <message>
+        <source>Your session has expired. Sign in again to view your subscribed channels.</source>
+        <translation>Your session has expired. Sign in again to view your subscribed channels.</translation>
+    </message>
+    <message>
+        <source>You aren&apos;t subscribed to any channels yet.</source>
+        <translation>You aren&apos;t subscribed to any channels yet.</translation>
+    </message>
+    <message>
+        <source>Subscribe from a channel page, then come back here.</source>
+        <translation>Subscribe from a channel page, then come back here.</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t load your subscribed channels.</source>
+        <translation>Couldn&apos;t load your subscribed channels.</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Go to Profile</source>
+        <translation>Go to Profile</translation>
+    </message>
+    <message>
         <source>Recommended</source>
         <translation>Recommended</translation>
     </message>
@@ -963,6 +1003,66 @@
     <message>
         <source>Press Options (*) for full screen</source>
         <translation>Press Options (*) for full screen</translation>
+    </message>
+    <message>
+        <source>Description</source>
+        <translation>Description</translation>
+    </message>
+    <message>
+        <source>No related videos available</source>
+        <translation>No related videos available</translation>
+    </message>
+    <message>
+        <source>OK: read full text</source>
+        <translation>OK: read full text</translation>
+    </message>
+    <message>
+        <source>OK: read full text • Right: toggle replies</source>
+        <translation>OK: read full text • Right: toggle replies</translation>
+    </message>
+    <message>
+        <source>Comments</source>
+        <translation>Comments</translation>
+    </message>
+    <message>
+        <source>Loading comments…</source>
+        <translation>Loading comments…</translation>
+    </message>
+    <message>
+        <source>Could not load comments. Press OK to retry.</source>
+        <translation>Could not load comments. Press OK to retry.</translation>
+    </message>
+    <message>
+        <source>Load more replies</source>
+        <translation>Load more replies</translation>
+    </message>
+    <message>
+        <source>Load more comments</source>
+        <translation>Load more comments</translation>
+    </message>
+    <message>
+        <source>No comments available</source>
+        <translation>No comments available</translation>
+    </message>
+    <message>
+        <source>Playback speed</source>
+        <translation>Playback speed</translation>
+    </message>
+    <message>
+        <source>Speed %1</source>
+        <translation>Speed %1</translation>
+    </message>
+    <message>
+        <source>Related videos</source>
+        <translation>Related videos</translation>
+    </message>
+    <message>
+        <source>Video description</source>
+        <translation>Video description</translation>
+    </message>
+    <message>
+        <source>Chapters</source>
+        <translation>Chapters</translation>
     </message>
     <message>
         <source>Rewind live TV</source>
