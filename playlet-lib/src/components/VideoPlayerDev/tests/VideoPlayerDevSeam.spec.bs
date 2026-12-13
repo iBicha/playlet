@@ -68,6 +68,35 @@ namespace Tests
             m.assertTrue(m.top.findNode("descriptionPanel").visible)
         end function
 
+        @describe("playback speed")
+
+        @it("changes VOD playback speed and keeps an already paused video paused")
+        function _()
+            m.top.callFunc("TestEnableSpeed")
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Right, true)
+            m.top.callFunc("TestKey", RemoteKeys.Right, true)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            panel = m.top.findNode("speedPanel")
+            m.assertTrue(panel.visible)
+            m.assertEqual(panel.selectedIndex, 2)
+            m.top.callFunc("TestKey", RemoteKeys.Down, true)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertFalse(panel.visible)
+            m.assertEqual(m.top.playbackSpeed, 1.25)
+            m.assertEqual(m.top.control, VideoControl.Resume)
+
+            m.top.callFunc("TestSetControl", VideoControl.Pause)
+            m.top.callFunc("TestSetState", VideoState.Paused)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertEqual(panel.selectedIndex, 3)
+            m.top.callFunc("TestKey", RemoteKeys.Up, true)
+            m.top.callFunc("TestKey", RemoteKeys.Ok, true)
+            m.assertEqual(m.top.playbackSpeed, 1.0)
+            m.assertEqual(m.top.control, VideoControl.Pause)
+        end function
+
         @describe("video comments")
 
         @it("expands fetched replies inline, reads a reply, and returns to the list")

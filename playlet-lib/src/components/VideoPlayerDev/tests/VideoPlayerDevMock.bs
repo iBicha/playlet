@@ -74,13 +74,14 @@ function TestSetup() as void
     ' nudge counter above — stacked observers fire a handler once per prior TestSetup on every write,
     ' and OnPosition's latency learning reads two identical fires as a CONFIRMED min-gap, poisoning
     ' LiveEdgeMs for any live test that runs after another test in the suite.
-    for each deviceField in ["state", "position", "duration", "close", "thumbnailTiles", "control", "setSeek", "bufferingStatus", "playStartInfo", "streamingSegment"]
+    for each deviceField in ["state", "position", "duration", "close", "thumbnailTiles", "control", "setSeek", "bufferingStatus", "playStartInfo", "streamingSegment", "playbackSpeed"]
         m.top.unobserveField(deviceField)
     end for
 
     ' The mock node is shared across tests and `duration` is not alwaysNotify, so a leftover duration=100
     ' swallows the next test's identical write and OnDuration never fires. Reset with the observers off.
     m.top.state = VideoState.None
+    m.top.playbackSpeed = 1.0
     m.top.control = VideoControl.None
     m.top.position = 0
     m.top.duration = 0
@@ -98,6 +99,8 @@ function TestSetup() as void
     m.transportTimer.control = "none"
     m.trickPlayBar.isLive = false
     SetDescription("")
+    m.speedPanel.visible = false
+    SyncSpeedButton()
     SetRelatedVideos([], "")
     SetChapters([])
 end function
@@ -353,4 +356,9 @@ end function
 
 function TestSetRelatedVideos(items as object, currentId as string) as void
     SetRelatedVideos(items, currentId)
+end function
+
+function TestEnableSpeed() as void
+    m.speedVideoReady = true
+    SyncSpeedButton()
 end function
