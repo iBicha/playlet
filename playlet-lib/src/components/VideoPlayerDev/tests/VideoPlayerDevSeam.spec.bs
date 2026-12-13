@@ -68,6 +68,72 @@ namespace Tests
             m.assertTrue(m.top.findNode("descriptionPanel").visible)
         end function
 
+        @describe("video comments")
+
+        @it("expands fetched replies inline, reads a reply, and returns to the list")
+        function _()
+            panel = m.top.findNode("commentsPanel")
+            queue = m.top.jobQueue
+            panel.CallFunc("Open", "example", queue, "")
+            m.assertEqual(m.top.width, 854.0)
+            m.assertEqual(m.top.height, 480.0)
+            m.assertTrue(m.top.findNode("sidePanelMatte").visible)
+            callback = queue.request.input._callback
+            callback.success = true
+            callback.data = {
+                comments: [{
+                    id: "parent"
+                    author: "First author"
+                    body: "First comment"
+                    replyToken: "reply-token"
+                }]
+                continuation: "next-comments"
+            }
+            callback.done = true
+
+            list = panel.findNode("commentList")
+            m.assertEqual(list.rows[0].comment.author, "First author")
+            card = list.findNode("commentCard0")
+            m.assertTrue(card.findNode("replyIcon").visible)
+            m.assertTrue(card.findNode("replyPlus").visible)
+            panel.CallFunc("HandleKey", RemoteKeys.Ok)
+            reader = panel.findNode("commentReader")
+            m.assertTrue(reader.visible)
+            m.assertEqual(reader.text, "First comment")
+            panel.CallFunc("HandleKey", RemoteKeys.Back)
+            panel.CallFunc("HandleKey", RemoteKeys.Right)
+            m.assertEqual(queue.request.input.continuation, "reply-token")
+            callback = queue.request.input._callback
+            callback.success = true
+            callback.data = {
+                comments: [{ id: "reply", author: "Second author", body: "Inline reply" }]
+                continuation: ""
+            }
+            callback.done = true
+            m.assertEqual(list.rows[1].comment.body, "Inline reply")
+            m.assertTrue(list.rows[1].indented)
+            m.assertTrue(card.findNode("branchStart").visible)
+            m.assertTrue(list.findNode("commentCard1").findNode("branchElbow").visible)
+            m.assertFalse(card.findNode("replyPlus").visible)
+
+            panel.CallFunc("HandleKey", RemoteKeys.Down)
+            panel.CallFunc("HandleKey", RemoteKeys.Ok)
+            m.assertTrue(reader.visible)
+            m.assertEqual(reader.text, "Inline reply")
+            panel.CallFunc("HandleKey", RemoteKeys.Back)
+            m.assertFalse(reader.visible)
+            m.assertTrue(panel.visible)
+            panel.CallFunc("HandleKey", RemoteKeys.Up)
+            panel.CallFunc("HandleKey", RemoteKeys.Right)
+            m.assertFalse(list.rows[0].expanded)
+            m.assertTrue(card.findNode("replyPlus").visible)
+            panel.CallFunc("HandleKey", RemoteKeys.Back)
+            m.assertFalse(panel.visible)
+            m.assertEqual(m.top.width, 1280.0)
+            m.assertEqual(m.top.height, 720.0)
+            m.assertFalse(m.top.findNode("sidePanelMatte").visible)
+        end function
+
         @describe("related videos")
 
         @it("opens from the timeline, skips duplicate and current videos, and backs out to the timeline")
@@ -132,6 +198,9 @@ namespace Tests
 
             panel = m.top.findNode("chapterPanel")
             m.assertTrue(panel.visible)
+            firstRow = panel.findNode("chapterRows").GetChild(1)
+            m.assertTrue(firstRow.visible)
+            m.assertEqual(firstRow.text, "0:00   Intro")
             m.assertEqual(panel.selectedIndex, 1)
             m.assertEqual(panel.labels[1], "0:30   Topic")
             m.top.callFunc("TestKey", RemoteKeys.Back, true)

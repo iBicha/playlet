@@ -1,0 +1,63 @@
+import "pkg:/components/Services/Innertube/NextEndpoint.bs"
+import "pkg:/components/VideoPlayerDev/Comments/CommentsEndpoint.bs"
+import "pkg:/source/services/HttpClient.bs"
+import "pkg:/source/utils/Logging.bs"
+import "pkg:/source/utils/ObjectUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+@job("VideoCommentsJob")
+function ExecuteJob() as void
+    input = JobGetInput()
+    token = ValidString(input.continuation)
+    if input.instance <> ""
+        request = HttpClient.Get(input.instance + "/api/v1/comments/" + input.videoId)
+        request.QueryParam("source", "youtube")
+        if token <> ""
+            request.QueryParam("continuation", token)
+        end if
+    else
+        if token = ""
+            token = VideoComments.InitialToken(input.videoId)
+        end if
+        request = Innertube.CreateNextRequest({ continuation: token })
+    end if
+
+    response = request.Cancellation(m.top.cancellation).Await()
+    if JobIsCancelled()
+        JobCancel()
+    else if not response.IsSuccess()
+        JobError(response.ErrorMessage())
+    else if input.instance <> ""
+        JobSuccessData(ParseInvidiousComments(response.Json(), input.replies))
+    else
+        page = VideoComments.ParsePage(response.Json(), input.replies)
+        LogInfo("Comments response: videoId=", input.videoId, " replies=", input.replies, " threads=", page.threadCount, " mutations=", page.mutationCount, " decoded=", page.comments.Count())
+        if page.comments.Count() = 0 and page.threadCount > 0
+            JobError("Comment response contained entries that could not be read")
+        else
+            JobSuccessData(page)
+        end if
+    end if
+end function
+
+function ParseInvidiousComments(payload as object, replies as boolean) as object
+    page = { comments: [], continuation: ValidString(ObjectUtils.Dig(payload, ["continuation"])) }
+    for each item in ValidArray(ObjectUtils.Dig(payload, ["comments"]))
+        id = ValidString(ObjectUtils.Dig(item, ["commentId"]))
+        body = ValidString(ObjectUtils.Dig(item, ["content"]))
+        if id = "" or body.Trim() = ""
+            continue for
+        end if
+        replyToken = ""
+        if not replies
+            replyToken = ValidString(ObjectUtils.Dig(item, ["replies", "continuation"]))
+        end if
+        page.comments.Push({
+            id: id
+            author: ValidString(item.author)
+            body: body
+            replyToken: replyToken
+        })
+    end for
+    return page
+end function

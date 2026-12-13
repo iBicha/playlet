@@ -1,11 +1,33 @@
 import "pkg:/source/utils/MathUtils.bs"
+import "pkg:/source/utils/Types.bs"
 
 const VIEWPORT_HEIGHT = 416
 const SCROLL_STEP = 120
 
 function Init()
     m.body = m.top.findNode("body")
+    m.viewport = m.top.findNode("viewport")
+    m.viewportHeight = VIEWPORT_HEIGHT
+    m.top.ObserveField("sidebar", FuncName(SetReaderLayout))
+    SetReaderLayout()
     ResetScroll()
+end function
+
+function SetReaderLayout() as void
+    if not m.top.sidebar
+        return
+    end if
+    m.top.findNode("readerScrim").visible = false
+    m.top.findNode("readerSurface").translation = [0, 0]
+    m.top.findNode("readerBackground").width = 426
+    m.top.findNode("readerBackground").height = 720
+    heading = m.top.findNode("readerHeading")
+    heading.translation = [20, 24]
+    heading.width = 386
+    m.viewportHeight = 594
+    m.viewport.translation = [20, 88]
+    m.viewport.clippingRect = [0, 0, 386, m.viewportHeight]
+    m.body.width = 386
 end function
 
 function ResetScroll() as void
@@ -14,7 +36,7 @@ function ResetScroll() as void
 end function
 
 function Scroll(direction as integer) as void
-    maxOffset = MathUtils.Max(0, m.body.boundingRect().height - VIEWPORT_HEIGHT)
+    maxOffset = MathUtils.Max(0, m.body.boundingRect().height - m.viewportHeight)
     m.offset = MathUtils.Max(0, MathUtils.Min(maxOffset, m.offset + direction * SCROLL_STEP))
     m.body.translation = [0, -m.offset]
 end function
