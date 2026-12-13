@@ -89,8 +89,10 @@ namespace Tests
             callback.done = true
 
             list = panel.findNode("commentList")
-            m.assertEqual(list.labels[0], "First author: First comment")
-            panel.CallFunc("HandleKey", RemoteKeys.Down)
+            m.assertEqual(list.rows[0].comment.author, "First author")
+            card = list.findNode("commentCard0")
+            m.assertTrue(card.findNode("replyIcon").visible)
+            m.assertTrue(card.findNode("replyPlus").visible)
             panel.CallFunc("HandleKey", RemoteKeys.Ok)
             m.assertEqual(queue.request.input.continuation, "reply-token")
             callback = queue.request.input._callback
@@ -100,7 +102,9 @@ namespace Tests
                 continuation: ""
             }
             callback.done = true
-            m.assertEqual(list.labels[2], "    Second author: Inline reply")
+            m.assertEqual(list.rows[1].comment.body, "Inline reply")
+            m.assertTrue(list.rows[1].indented)
+            m.assertFalse(card.findNode("replyPlus").visible)
 
             panel.CallFunc("HandleKey", RemoteKeys.Down)
             panel.CallFunc("HandleKey", RemoteKeys.Ok)
@@ -110,6 +114,10 @@ namespace Tests
             panel.CallFunc("HandleKey", RemoteKeys.Back)
             m.assertFalse(reader.visible)
             m.assertTrue(panel.visible)
+            panel.CallFunc("HandleKey", RemoteKeys.Up)
+            panel.CallFunc("HandleKey", RemoteKeys.Ok)
+            m.assertFalse(list.rows[0].expanded)
+            m.assertTrue(card.findNode("replyPlus").visible)
             panel.CallFunc("HandleKey", RemoteKeys.Back)
             m.assertFalse(panel.visible)
         end function

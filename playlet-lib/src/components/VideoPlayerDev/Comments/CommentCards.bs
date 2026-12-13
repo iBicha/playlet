@@ -1,0 +1,42 @@
+import "pkg:/source/utils/MathUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+const CARD_COUNT = 4
+const CARD_STRIDE = 126
+
+function Init()
+    container = m.top.findNode("cards")
+    m.controlsHint = m.top.findNode("controlsHint")
+    m.cards = []
+    for i = 0 to CARD_COUNT - 1
+        card = container.CreateChild("CommentCard")
+        card.id = "commentCard" + i.ToStr()
+        card.translation = [0, i * CARD_STRIDE]
+        m.cards.Push(card)
+    end for
+    m.first = 0
+    m.top.ObserveField("rows", FuncName(UpdateCards))
+    m.top.ObserveField("selectedIndex", FuncName(UpdateCards))
+    UpdateCards()
+end function
+
+function UpdateCards() as void
+    rows = ValidArray(m.top.rows)
+    selected = m.top.selectedIndex
+    first = MathUtils.Max(selected - CARD_COUNT + 1, MathUtils.Min(selected, m.first))
+    m.first = MathUtils.Max(0, MathUtils.Min(first, rows.Count() - CARD_COUNT))
+    for i = 0 to m.cards.Count() - 1
+        index = m.first + i
+        card = m.cards[i]
+        card.visible = index < rows.Count()
+        card.focused = card.visible and index = selected
+        if card.visible
+            card.CallFunc("ShowRow", rows[index])
+        end if
+    end for
+    selectedRow = rows[selected]
+    m.controlsHint.visible = false
+    if IsAssociativeArray(selectedRow) and IsAssociativeArray(selectedRow.comment)
+        m.controlsHint.visible = ValidString(selectedRow.comment.replyToken) <> ""
+    end if
+end function

@@ -20,7 +20,6 @@ function Open(videoId as string, jobQueue as object, instance as string) as void
     m.continuation = ""
     m.canLoad = true
     m.failed = false
-    m.list.heading = Tr(Locale.VideoPlayer.Comments)
     m.list.selectedIndex = 0
     m.reader.visible = false
     m.top.visible = true
@@ -38,7 +37,7 @@ function OnVisibilityChange() as void
     end if
     m.reader.visible = false
     m.reader.text = ""
-    m.list.labels = []
+    m.list.rows = []
     m.rows = []
     m.comments = []
     m.threads = {}
@@ -113,25 +112,21 @@ end function
 function UpdateRows() as void
     rows = []
     for each comment in m.comments
-        rows.Push({ label: CommentLabel(comment), comment: comment })
-        if comment.replyToken = ""
-            continue for
-        end if
         thread = m.threads[comment.id]
-        if thread = invalid or not thread.expanded
-            rows.Push({ label: "    " + Tr(Locale.VideoPlayer.ViewReplies), action: "expand", parent: comment })
+        expanded = thread <> invalid and thread.expanded
+        rows.Push({ comment: comment, expanded: expanded })
+        if not expanded
             continue for
         end if
-        rows.Push({ label: "    " + Tr(Locale.VideoPlayer.HideReplies), action: "collapse", parent: comment })
         for each reply in thread.replies
-            rows.Push({ label: "    " + CommentLabel(reply), comment: reply })
+            rows.Push({ comment: reply, indented: true })
         end for
         if m.job <> invalid and m.requestParent = comment.id
-            rows.Push({ label: "    " + Tr(Locale.VideoPlayer.LoadingComments) })
+            rows.Push({ label: Tr(Locale.VideoPlayer.LoadingComments), indented: true })
         else if thread.failed
-            rows.Push({ label: "    " + Tr(Locale.VideoPlayer.RetryComments), action: "moreReplies", parent: comment })
+            rows.Push({ label: Tr(Locale.VideoPlayer.RetryComments), indented: true, action: "moreReplies", parent: comment })
         else if thread.continuation <> ""
-            rows.Push({ label: "    " + Tr(Locale.VideoPlayer.MoreReplies), action: "moreReplies", parent: comment })
+            rows.Push({ label: Tr(Locale.VideoPlayer.MoreReplies), indented: true, action: "moreReplies", parent: comment })
         end if
     end for
 
@@ -145,16 +140,8 @@ function UpdateRows() as void
         rows.Push({ label: Tr(Locale.VideoPlayer.NoComments) })
     end if
     m.rows = rows
-    labels = []
-    for each row in rows
-        labels.Push(row.label)
-    end for
-    m.list.labels = labels
-    m.list.selectedIndex = MathUtils.Min(m.list.selectedIndex, labels.Count() - 1)
-end function
-
-function CommentLabel(comment as object) as string
-    return comment.author + ": " + comment.body.Replace(Chr(13), "").Replace(Chr(10), " ")
+    m.list.selectedIndex = MathUtils.Min(m.list.selectedIndex, rows.Count() - 1)
+    m.list.rows = rows
 end function
 
 function HandleKey(key as string) as void
@@ -173,6 +160,11 @@ function HandleKey(key as string) as void
         m.top.visible = false
     else if key = RemoteKeys.Ok
         SelectRow(m.rows[m.list.selectedIndex])
+    else if key = RemoteKeys.Right
+        row = m.rows[m.list.selectedIndex]
+        if row.comment <> invalid
+            ReadComment(row.comment)
+        end if
     else if key = RemoteKeys.Up
         m.list.selectedIndex = MathUtils.Max(0, m.list.selectedIndex - 1)
     else if key = RemoteKeys.Down
@@ -186,31 +178,38 @@ end function
 
 function SelectRow(row as object) as void
     if row.comment <> invalid
-        m.reader.heading = row.comment.author
-        if m.reader.heading = ""
-            m.reader.heading = Tr(Locale.VideoPlayer.Comments)
+        if ValidString(row.comment.replyToken) = ""
+            ReadComment(row.comment)
+        else
+            ToggleReplies(row.comment)
         end if
-        m.reader.text = row.comment.body
-        m.reader.CallFunc("ResetScroll")
-        m.reader.visible = true
     else if row.action = "moreComments"
         LoadPage(m.continuation, "")
-    else if row.action = "expand"
-        id = row.parent.id
-        if not m.threads.DoesExist(id)
-            m.threads[id] = { expanded: false, replies: [], continuation: row.parent.replyToken, failed: false }
-        end if
-        thread = m.threads[id]
-        thread.expanded = true
-        if thread.replies.Count() = 0 and thread.continuation <> ""
-            LoadPage(thread.continuation, id)
-        end if
-        UpdateRows()
-    else if row.action = "collapse"
-        m.threads[row.parent.id].expanded = false
-        UpdateRows()
     else if row.action = "moreReplies"
         id = row.parent.id
         LoadPage(m.threads[id].continuation, id)
     end if
+end function
+
+function ReadComment(comment as object) as void
+    m.reader.heading = comment.author
+    if m.reader.heading = ""
+        m.reader.heading = Tr(Locale.VideoPlayer.Comments)
+    end if
+    m.reader.text = comment.body
+    m.reader.CallFunc("ResetScroll")
+    m.reader.visible = true
+end function
+
+function ToggleReplies(comment as object) as void
+    id = comment.id
+    if not m.threads.DoesExist(id)
+        m.threads[id] = { expanded: false, replies: [], continuation: comment.replyToken, failed: false }
+    end if
+    thread = m.threads[id]
+    thread.expanded = not thread.expanded
+    if thread.expanded and thread.replies.Count() = 0 and thread.continuation <> ""
+        LoadPage(thread.continuation, id)
+    end if
+    UpdateRows()
 end function
