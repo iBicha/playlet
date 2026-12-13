@@ -1005,6 +1005,14 @@
         <translation>No comments available</translation>
     </message>
     <message>
+        <source>Playback speed</source>
+        <translation>Playback speed</translation>
+    </message>
+    <message>
+        <source>Speed %1</source>
+        <translation>Speed %1</translation>
+    </message>
+    <message>
         <source>Related videos</source>
         <translation>Related videos</translation>
     </message>

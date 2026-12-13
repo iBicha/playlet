@@ -6,6 +6,7 @@ import "pkg:/components/JobSystem/JobSystem.bs"
 import "pkg:/components/Services/Innertube/Constants.bs"
 import "pkg:/components/Services/Invidious/InvidiousToContentNode.bs"
 import "pkg:/components/VideoPlayer/Lounge.bs"
+import "pkg:/components/VideoPlayer/VideoPlaybackSpeed.bs"
 import "pkg:/components/VideoPlayerDev/ErrorDialogController.bs"
 import "pkg:/components/VideoPlayerDev/PlaybackTelemetry.bs"
 import "pkg:/components/VideoPlayerDev/PlayerCoordinatorLogic.bs"
@@ -109,6 +110,9 @@ function Initialize()
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.relatedPanel = m.top.findNode("relatedPanel")
     m.commentsPanel = m.top.findNode("commentsPanel")
+    m.speedPanel = m.top.findNode("speedPanel")
+    m.speedVideoReady = false
+    m.speedOptions = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"]
     m.sidePanelMatte = m.top.findNode("sidePanelMatte")
     m.sidePanelActive = false
     for each panel in [m.chapterPanel, m.commentsPanel]
@@ -188,6 +192,9 @@ function OnNodeReady()
 
     m.container.observeFieldScoped("fullscreen", FuncName(OnFullScreenChange))
     m.top.ObserveField("state", FuncName(OnVideoState))
+    if m.top.HasField("playbackSpeed")
+        m.top.ObserveField("playbackSpeed", FuncName(SyncSpeedButton))
+    end if
     m.top.ObserveField("position", FuncName(OnPosition))
     m.top.ObserveField("duration", FuncName(OnDuration))
     m.top.ObserveField("close", FuncName(OnClose))
@@ -316,6 +323,8 @@ function PushTransportToRenderers() as void
     m.trickPlayBar.transportMode = mode
     m.trickPlayBar.glyph = m.transport.glyph
     m.trickPlayBar.isLive = isLive
+    m.speedVideoReady = true
+    SyncSpeedButton()
     m.trickPlayBar.positionMs = m.transport.positionMs
     m.trickPlayBar.durationMs = m.transport.durationMs
 
@@ -353,6 +362,21 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    if m.speedPanel.visible
+        if press
+            if key = RemoteKeys.Back
+                m.speedPanel.visible = false
+                ArmAutoHide()
+            else if key = RemoteKeys.Ok
+                SelectPlaybackSpeed()
+            else if key = RemoteKeys.Up
+                m.speedPanel.selectedIndex = MathUtils.Max(0, m.speedPanel.selectedIndex - 1)
+            else if key = RemoteKeys.Down
+                m.speedPanel.selectedIndex = MathUtils.Min(m.speedOptions.Count() - 1, m.speedPanel.selectedIndex + 1)
+            end if
+        end if
+        return true
+    end if
     if m.commentsPanel.visible
         if press
             m.commentsPanel.CallFunc("HandleKey", key)
@@ -658,7 +682,9 @@ function ActivateButton(index as integer) as void
             m.descriptionPanel.CallFunc("ResetScroll")
             m.descriptionPanel.visible = true
         end if
-    else if m.buttonRow.hasComments and index = m.buttonRow.buttonCount - 1
+    else if m.buttonRow.speedText <> "" and index = m.buttonRow.buttonCount - 1
+        OpenSpeedPanel()
+    else if m.buttonRow.hasComments and index = CommentsButtonIndex()
         instance = ""
         if m.top.preferences["backend.selected"] = "invidious"
             instance = ValidString(m.invidious@.GetInvidiousInstance())
@@ -669,6 +695,56 @@ function ActivateButton(index as integer) as void
         OpenChapterPanel()
     end if
     SyncFocus()
+end function
+
+function CommentsButtonIndex() as integer
+    index = m.buttonRow.buttonCount - 1
+    if m.buttonRow.speedText <> ""
+        index -= 1
+    end if
+    return index
+end function
+
+function SyncSpeedButton() as void
+    speedText = ""
+    if m.speedVideoReady and not m.transport.isLive and m.top.HasField("playbackSpeed")
+        rate = ValidFloat(m.top.playbackSpeed)
+        if rate <= 0
+            rate = 1.0
+        end if
+        speedText = Tr(Locale.VideoPlayer.SpeedValue).Replace("%1", Str(rate).Trim() + "×")
+    end if
+    m.buttonRow.speedText = speedText
+end function
+
+function OpenSpeedPanel() as void
+    m.autoHide.control = "stop"
+    m.speedPanel.heading = Tr(Locale.VideoPlayer.PlaybackSpeed)
+    labels = []
+    selected = 2
+    for i = 0 to m.speedOptions.Count() - 1
+        value = m.speedOptions[i]
+        labels.Push(value + "×")
+        if Abs(ValidFloat(m.top.playbackSpeed) - Val(value)) < 0.001
+            selected = i
+        end if
+    end for
+    m.speedPanel.labels = labels
+    m.speedPanel.selectedIndex = selected
+    m.speedPanel.visible = true
+end function
+
+function SelectPlaybackSpeed() as void
+    state = m.top.state
+    if state <> VideoState.Playing and state <> VideoState.Paused
+        return
+    end if
+    speed = Val(m.speedOptions[m.speedPanel.selectedIndex])
+    m.speedPanel.visible = false
+    if VideoPlaybackSpeed.Apply(m.top, speed)
+        Lounge.SendPlaybackSpeedChanged(speed)
+    end if
+    ArmAutoHide()
 end function
 
 function SetRelatedVideos(items as object, currentId as string) as void
@@ -985,6 +1061,7 @@ end function
 
 ' Fade-out 0.3s linear (no-op if already hidden).
 function HideChrome() as void
+    m.speedPanel.visible = false
     m.commentsPanel.visible = false
     m.relatedPanel.visible = false
     m.descriptionPanel.visible = false
@@ -1001,6 +1078,7 @@ end function
 
 ' Hide the chrome immediately (no fade). Used on minimize so no UI lingers in the PiP window.
 function HideChromeNow() as void
+    m.speedPanel.visible = false
     m.commentsPanel.visible = false
     m.relatedPanel.visible = false
     m.descriptionPanel.visible = false
@@ -1022,7 +1100,7 @@ end function
 
 function OnAutoHideFire() as void
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
-    if not m.commentsPanel.visible and not m.relatedPanel.visible and not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
+    if not m.speedPanel.visible and not m.commentsPanel.visible and not m.relatedPanel.visible and not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
     end if
 end function
@@ -1446,6 +1524,12 @@ function PlayWithContent(contentNode as object)
 end function
 
 function StartVideoContentJob(videoContentNode as object)
+    m.speedVideoReady = false
+    m.speedPanel.visible = false
+    SyncSpeedButton()
+    if m.top.HasField("playbackSpeed")
+        m.top.playbackSpeed = 1.0
+    end if
     SetVideoChannel("", "")
     SetDescription("")
     m.commentsPanel.visible = false
@@ -1831,6 +1915,10 @@ function OnClose() as void
         return
     end if
     m.onCloseCalled = true
+    m.speedPanel.visible = false
+    if m.top.HasField("playbackSpeed")
+        m.top.UnobserveField("playbackSpeed")
+    end if
     StopWatchingChannelScreen()
     m.commentsPanel.visible = false
     m.relatedPanel.visible = false
