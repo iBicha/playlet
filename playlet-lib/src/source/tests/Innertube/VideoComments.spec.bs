@@ -1,0 +1,83 @@
+import "pkg:/components/VideoPlayerDev/Comments/CommentsEndpoint.bs"
+
+namespace Tests
+
+    @suite
+    class VideoCommentsTests extends Rooibos.BaseTestSuite
+
+        @describe("web comment continuations")
+
+        @it("finds the initial token in the watch comments section")
+        function InitialContinuation()
+            watch = {
+                contents: {
+                    twoColumnWatchNextResults: {
+                        results: {
+                            results: {
+                                contents: [{
+                                    itemSectionRenderer: {
+                                        sectionIdentifier: "comment-item-section"
+                                        contents: [m.Continuation("first")]
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }
+            }
+            m.assertEqual(VideoComments.FindInitialToken(watch), "first")
+        end function
+
+        @it("joins thread items to entity text and keeps reply and page tokens separate")
+        function ThreadPage()
+            thread = {
+                commentThreadRenderer: {
+                    commentViewModel: { commentViewModel: { commentKey: "key", commentId: "id" } }
+                    replies: { commentRepliesRenderer: { contents: [m.Continuation("replies")] } }
+                }
+            }
+            page = VideoComments.ParsePage(m.Response(thread), false)
+            m.assertEqual(page.comments.Count(), 1)
+            m.assertEqual(page.comments[0].body, "Full comment")
+            m.assertEqual(page.comments[0].author, "Example author")
+            m.assertEqual(page.comments[0].replyToken, "replies")
+            m.assertEqual(page.continuation, "next")
+        end function
+
+        @it("reads individual reply items and their next page")
+        function ReplyPage()
+            reply = { commentViewModel: { commentKey: "key", commentId: "id" } }
+            page = VideoComments.ParsePage(m.Response(reply), true)
+            m.assertEqual(page.comments.Count(), 1)
+            m.assertEqual(page.comments[0].replyToken, "")
+            m.assertEqual(page.continuation, "next")
+        end function
+
+        function Continuation(token as string) as object
+            return { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: token } } } }
+        end function
+
+        function Response(item as object) as object
+            return {
+                onResponseReceivedEndpoints: [{
+                    appendContinuationItemsAction: { continuationItems: [item, m.Continuation("next")] }
+                }]
+                frameworkUpdates: {
+                    entityBatchUpdate: {
+                        mutations: [{
+                            payload: {
+                                commentEntityPayload: {
+                                    key: "key"
+                                    author: { displayName: "Example author" }
+                                    properties: { content: { content: "Full comment" } }
+                                }
+                            }
+                        }]
+                    }
+                }
+            }
+        end function
+
+    end class
+
+end namespace

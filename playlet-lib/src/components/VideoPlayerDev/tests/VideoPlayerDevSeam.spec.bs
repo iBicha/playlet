@@ -68,6 +68,52 @@ namespace Tests
             m.assertTrue(m.top.findNode("descriptionPanel").visible)
         end function
 
+        @describe("video comments")
+
+        @it("expands fetched replies inline, reads a reply, and returns to the list")
+        function _()
+            panel = m.top.findNode("commentsPanel")
+            queue = m.top.jobQueue
+            panel.CallFunc("Open", "example", queue, "")
+            callback = queue.request.input._callback
+            callback.success = true
+            callback.data = {
+                comments: [{
+                    id: "parent"
+                    author: "First author"
+                    body: "First comment"
+                    replyToken: "reply-token"
+                }]
+                continuation: "next-comments"
+            }
+            callback.done = true
+
+            list = panel.findNode("commentList")
+            m.assertEqual(list.labels[0], "First author: First comment")
+            panel.CallFunc("HandleKey", RemoteKeys.Down)
+            panel.CallFunc("HandleKey", RemoteKeys.Ok)
+            m.assertEqual(queue.request.input.continuation, "reply-token")
+            callback = queue.request.input._callback
+            callback.success = true
+            callback.data = {
+                comments: [{ id: "reply", author: "Second author", body: "Inline reply" }]
+                continuation: ""
+            }
+            callback.done = true
+            m.assertEqual(list.labels[2], "    Second author: Inline reply")
+
+            panel.CallFunc("HandleKey", RemoteKeys.Down)
+            panel.CallFunc("HandleKey", RemoteKeys.Ok)
+            reader = panel.findNode("commentReader")
+            m.assertTrue(reader.visible)
+            m.assertEqual(reader.text, "Inline reply")
+            panel.CallFunc("HandleKey", RemoteKeys.Back)
+            m.assertFalse(reader.visible)
+            m.assertTrue(panel.visible)
+            panel.CallFunc("HandleKey", RemoteKeys.Back)
+            m.assertFalse(panel.visible)
+        end function
+
         @describe("related videos")
 
         @it("opens from the timeline, skips duplicate and current videos, and backs out to the timeline")

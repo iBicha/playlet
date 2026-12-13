@@ -973,6 +973,38 @@
         <translation>No related videos available</translation>
     </message>
     <message>
+        <source>Comments</source>
+        <translation>Comments</translation>
+    </message>
+    <message>
+        <source>View replies</source>
+        <translation>View replies</translation>
+    </message>
+    <message>
+        <source>Hide replies</source>
+        <translation>Hide replies</translation>
+    </message>
+    <message>
+        <source>Loading comments…</source>
+        <translation>Loading comments…</translation>
+    </message>
+    <message>
+        <source>Could not load comments. Press OK to retry.</source>
+        <translation>Could not load comments. Press OK to retry.</translation>
+    </message>
+    <message>
+        <source>Load more replies</source>
+        <translation>Load more replies</translation>
+    </message>
+    <message>
+        <source>Load more comments</source>
+        <translation>Load more comments</translation>
+    </message>
+    <message>
+        <source>No comments available</source>
+        <translation>No comments available</translation>
+    </message>
+    <message>
         <source>Related videos</source>
         <translation>Related videos</translation>
     </message>

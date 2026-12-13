@@ -1,0 +1,103 @@
+import "pkg:/components/Services/Innertube/NextEndpoint.bs"
+import "pkg:/source/utils/ObjectUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+namespace VideoComments
+
+    function FindInitialToken(payload as object) as string
+        results = ObjectUtils.Dig(payload, ["contents", "twoColumnWatchNextResults", "results", "results", "contents"])
+        for each item in ValidArray(results)
+            section = ObjectUtils.Dig(item, ["itemSectionRenderer"])
+            if not IsAssociativeArray(section)
+                continue for
+            end if
+            if section.sectionIdentifier <> "comment-item-section" and section.targetId <> "comments-section"
+                continue for
+            end if
+            token = FindContinuation(section.contents)
+            if token <> ""
+                return token
+            end if
+        end for
+        return ""
+    end function
+
+    function FindContinuation(items as object) as string
+        for each item in ValidArray(items)
+            renderer = ObjectUtils.Dig(item, ["continuationItemRenderer"])
+            token = ValidString(ObjectUtils.Dig(renderer, ["continuationEndpoint", "continuationCommand", "token"]))
+            if token = ""
+                token = ValidString(ObjectUtils.Dig(renderer, ["button", "buttonRenderer", "command", "continuationCommand", "token"]))
+            end if
+            if token <> ""
+                return token
+            end if
+        end for
+        return ""
+    end function
+
+    function ParsePage(payload as object, replies as boolean) as object
+        entities = {}
+        mutations = ObjectUtils.Dig(payload, ["frameworkUpdates", "entityBatchUpdate", "mutations"])
+        for each mutation in ValidArray(mutations)
+            entity = ObjectUtils.Dig(mutation, ["payload", "commentEntityPayload"])
+            key = ValidString(ObjectUtils.Dig(entity, ["key"]))
+            if key <> ""
+                entities[key] = entity
+            end if
+        end for
+
+        page = { comments: [], continuation: "" }
+        for each endpoint in ValidArray(ObjectUtils.Dig(payload, ["onResponseReceivedEndpoints"]))
+            section = ObjectUtils.Dig(endpoint, ["reloadContinuationItemsCommand"])
+            if section = invalid
+                section = ObjectUtils.Dig(endpoint, ["appendContinuationItemsAction"])
+            end if
+            items = ValidArray(ObjectUtils.Dig(section, ["continuationItems"]))
+            for each item in items
+                thread = ObjectUtils.Dig(item, ["commentThreadRenderer"])
+                view = ObjectUtils.Dig(thread, ["commentViewModel"])
+                if replies and view = invalid
+                    view = ObjectUtils.Dig(item, ["commentViewModel"])
+                end if
+                nestedView = ObjectUtils.Dig(view, ["commentViewModel"])
+                if IsAssociativeArray(nestedView)
+                    view = nestedView
+                end if
+                key = ValidString(ObjectUtils.Dig(view, ["commentKey"]))
+                if key = "" or not entities.DoesExist(key)
+                    continue for
+                end if
+
+                entity = entities[key]
+                body = ValidString(ObjectUtils.Dig(entity, ["properties", "content", "content"]))
+                id = ValidString(ObjectUtils.Dig(view, ["commentId"]))
+                if id = ""
+                    id = ValidString(ObjectUtils.Dig(entity, ["properties", "commentId"]))
+                end if
+                if id = "" or body.Trim() = ""
+                    continue for
+                end if
+                replyToken = ""
+                if not replies
+                    replyToken = FindContinuation(ObjectUtils.Dig(thread, ["replies", "commentRepliesRenderer", "contents"]))
+                    if replyToken = ""
+                        replyToken = FindContinuation(ObjectUtils.Dig(thread, ["replies", "commentRepliesRenderer", "subThreads"]))
+                    end if
+                end if
+                page.comments.Push({
+                    id: id
+                    author: ValidString(ObjectUtils.Dig(entity, ["author", "displayName"]))
+                    body: body
+                    replyToken: replyToken
+                })
+            end for
+            token = FindContinuation(items)
+            if token <> ""
+                page.continuation = token
+            end if
+        end for
+        return page
+    end function
+
+end namespace

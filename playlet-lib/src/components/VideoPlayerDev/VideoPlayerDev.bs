@@ -105,6 +105,7 @@ function Initialize()
     m.descriptionPanel = m.top.findNode("descriptionPanel")
     m.chapterPanel = m.top.findNode("chapterPanel")
     m.relatedPanel = m.top.findNode("relatedPanel")
+    m.commentsPanel = m.top.findNode("commentsPanel")
     m.relatedVideos = []
     m.chapters = []
     m.channelId = ""
@@ -343,6 +344,15 @@ end function
 ' Key router — route intent, hold no behavior.
 '===============================================================================
 function OnKeyEvent(key as string, press as boolean) as boolean
+    if m.commentsPanel.visible
+        if press
+            m.commentsPanel.CallFunc("HandleKey", key)
+            if not m.commentsPanel.visible
+                ArmAutoHide()
+            end if
+        end if
+        return true
+    end if
     if m.descriptionPanel.visible
         if press and (key = RemoteKeys.Back or key = RemoteKeys.Ok)
             m.descriptionPanel.visible = false
@@ -639,6 +649,13 @@ function ActivateButton(index as integer) as void
             m.descriptionPanel.CallFunc("ResetScroll")
             m.descriptionPanel.visible = true
         end if
+    else if m.buttonRow.hasComments and index = m.buttonRow.buttonCount - 1
+        instance = ""
+        if m.top.preferences["backend.selected"] = "invidious"
+            instance = ValidString(m.invidious@.GetInstance())
+        end if
+        m.autoHide.control = "stop"
+        m.commentsPanel.CallFunc("Open", m.top.content.videoId, m.jobQueue, instance)
     else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
         OpenChapterPanel()
     end if
@@ -934,6 +951,7 @@ end function
 
 ' Fade-out 0.3s linear (no-op if already hidden).
 function HideChrome() as void
+    m.commentsPanel.visible = false
     m.relatedPanel.visible = false
     m.descriptionPanel.visible = false
     DismissChapterPanel()
@@ -949,6 +967,7 @@ end function
 
 ' Hide the chrome immediately (no fade). Used on minimize so no UI lingers in the PiP window.
 function HideChromeNow() as void
+    m.commentsPanel.visible = false
     m.relatedPanel.visible = false
     m.descriptionPanel.visible = false
     DismissChapterPanel()
@@ -969,7 +988,7 @@ end function
 
 function OnAutoHideFire() as void
     ' auto-hide ONLY when no transport is active (a rewound-sit / scrub keeps the chrome up).
-    if not m.relatedPanel.visible and not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
+    if not m.commentsPanel.visible and not m.relatedPanel.visible and not m.descriptionPanel.visible and not m.chapterPanel.visible and m.transport.transportMode = TransportController.Mode.Idle
         HideChrome()
     end if
 end function
@@ -1395,6 +1414,8 @@ end function
 function StartVideoContentJob(videoContentNode as object)
     SetVideoChannel("", "")
     SetDescription("")
+    m.commentsPanel.visible = false
+    m.buttonRow.hasComments = false
     SetRelatedVideos([], "")
     SetChapters([])
     if m.videoContentJob <> invalid
@@ -1468,6 +1489,7 @@ function OnVideoContentJobDone(event as object) as void
     if m.relatedVideos.Count() > 0
         m.relatedPanel.instance = ValidString(m.invidious@.GetInstance())
     end if
+    m.buttonRow.hasComments = not isLive and videoId <> ""
     LogDebug("Related video entries: videoId=", videoId, " count=", m.relatedVideos.Count())
     SetVideoChannel(ValidString(metadata.authorId), ValidString(content.secondaryTitle))
     UpdateOverlayMeta()
@@ -1776,6 +1798,7 @@ function OnClose() as void
     end if
     m.onCloseCalled = true
     StopWatchingChannelScreen()
+    m.commentsPanel.visible = false
     m.relatedPanel.visible = false
     SetDescription("")
     DismissChapterPanel()
