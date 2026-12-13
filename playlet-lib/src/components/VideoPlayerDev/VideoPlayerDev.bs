@@ -78,6 +78,7 @@ function Initialize()
     m.showFullScreenHint = false
     m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Bar
     m.focusedButton = 0
+    m.channelReturnButton = 0
     m.armedTimerId = TransportController.Timer.None ' which module timer the single transportTimer holds
     m.lastCommitSeq = 0
     m.lastFinishSeq = 0
@@ -113,6 +114,9 @@ function Initialize()
     m.speedPanel = m.top.findNode("speedPanel")
     m.speedVideoReady = false
     m.speedOptions = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"]
+    m.bookmarked = false
+    m.bookmarkShortcutBusy = false
+    m.captionsAvailable = true
     m.sidePanelMatte = m.top.findNode("sidePanelMatte")
     m.sidePanelActive = false
     for each panel in [m.chapterPanel, m.commentsPanel]
@@ -192,6 +196,16 @@ function OnNodeReady()
 
     m.container.observeFieldScoped("fullscreen", FuncName(OnFullScreenChange))
     m.top.ObserveField("state", FuncName(OnVideoState))
+    m.top.ObserveField("content", FuncName(SyncBookmarkShortcut))
+    if m.top.HasField("globalCaptionMode")
+        m.top.ObserveField("globalCaptionMode", FuncName(SyncCaptionShortcut))
+    end if
+    if m.bookmarksService <> invalid
+        m.bookmarksService.ObserveFieldScoped("contentChange", FuncName(SyncBookmarkShortcut))
+    end if
+    SyncCaptionShortcut()
+    m.buttonRow.captionsAvailable = true
+    SyncBookmarkShortcut()
     if m.top.HasField("playbackSpeed")
         m.top.ObserveField("playbackSpeed", FuncName(SyncSpeedButton))
     end if
@@ -448,6 +462,7 @@ function OnKeyEvent(key as string, press as boolean) as boolean
         end if
         if m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Channel
             if key = RemoteKeys.Down
+                m.focusedButton = PlayerCoordinatorLogic.ClampButtonIndex(m.channelReturnButton, m.buttonRow.buttonCount)
                 SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Buttons)
                 return true
             else if key = RemoteKeys.Ok
@@ -458,10 +473,11 @@ function OnKeyEvent(key as string, press as boolean) as boolean
                 return true
             end if
         else if key = RemoteKeys.Up and m.focusTarget = PlayerCoordinatorLogic.FocusTarget.Buttons and m.channelId <> ""
-            if m.focusedButton = PlayerCoordinatorLogic.PlayerButton.Description or m.buttonRow.descriptionPreview = ""
-                SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Channel)
-                return true
-            end if
+            ' The channel link is the tier above every shortcut. Remember the exact shortcut so Down returns
+            ' to the same control instead of resetting the row to its first item.
+            m.channelReturnButton = m.focusedButton
+            SetFocusTarget(PlayerCoordinatorLogic.FocusTarget.Channel)
+            return true
         end if
         ' Up/Down move between the two tiers; a no-op at the ends is still consumed — Up at the top tier
         ' (the buttons) pulses the focused button so the press visibly lands somewhere.
@@ -673,7 +689,7 @@ end function
 function ActivateButton(index as integer) as void
     if index = PlayerCoordinatorLogic.PlayerButton.PlayPause
         TogglePlayPause()
-    else if index = PlayerCoordinatorLogic.PlayerButton.Minimize
+    else if index = MinimizeButtonIndex()
         MinimizeReset()
         VideoQueueUtils.ToggleVideoPictureInPicture(m.videoQueue)
     else if index = PlayerCoordinatorLogic.PlayerButton.Description
@@ -682,7 +698,7 @@ function ActivateButton(index as integer) as void
             m.descriptionPanel.CallFunc("ResetScroll")
             m.descriptionPanel.visible = true
         end if
-    else if m.buttonRow.speedText <> "" and index = m.buttonRow.buttonCount - 1
+    else if m.buttonRow.speedText <> "" and index = SpeedButtonIndex()
         OpenSpeedPanel()
     else if m.buttonRow.hasComments and index = CommentsButtonIndex()
         instance = ""
@@ -691,18 +707,115 @@ function ActivateButton(index as integer) as void
         end if
         m.autoHide.control = "stop"
         m.commentsPanel.CallFunc("Open", m.top.content.videoId, m.jobQueue, instance)
-    else if index = PlayerCoordinatorLogic.PlayerButton.Chapters
+    else if m.buttonRow.hasChapters and index = ChaptersButtonIndex()
         OpenChapterPanel()
+    else if m.buttonRow.captionsAvailable and index = CaptionsButtonIndex()
+        ToggleCaptionsShortcut()
+    else if index = BookmarkButtonIndex()
+        ToggleBookmarkShortcut()
     end if
     SyncFocus()
 end function
 
 function CommentsButtonIndex() as integer
-    index = m.buttonRow.buttonCount - 1
-    if m.buttonRow.speedText <> ""
-        index -= 1
+    return 1
+end function
+
+function SpeedButtonIndex() as integer
+    index = CaptionsButtonIndex()
+    if m.buttonRow.captionsAvailable
+        index += 1
     end if
     return index
+end function
+
+function CaptionsButtonIndex() as integer
+    index = BookmarkButtonIndex()
+    if m.buttonRow.bookmarkAvailable
+        index += 1
+    end if
+    return index
+end function
+
+function BookmarkButtonIndex() as integer
+    index = ChaptersButtonIndex()
+    if m.buttonRow.hasChapters
+        index += 1
+    end if
+    return index
+end function
+
+function ChaptersButtonIndex() as integer
+    index = CommentsButtonIndex()
+    if m.buttonRow.hasComments
+        index += 1
+    end if
+    return index
+end function
+
+function MinimizeButtonIndex() as integer
+    return m.buttonRow.buttonCount - 1
+end function
+
+function ToggleCaptionsShortcut() as void
+    if not m.top.HasField("globalCaptionMode")
+        return
+    end if
+    if m.top.globalCaptionMode = "Off"
+        m.top.globalCaptionMode = "On"
+    else
+        m.top.globalCaptionMode = "Off"
+    end if
+    SyncCaptionShortcut()
+    ArmAutoHide()
+end function
+
+function SyncCaptionShortcut() as void
+    if not m.top.HasField("globalCaptionMode")
+        m.buttonRow.captionsEnabled = false
+        return
+    end if
+    m.buttonRow.captionsEnabled = m.top.globalCaptionMode <> "Off"
+end function
+
+function ToggleBookmarkShortcut() as void
+    if m.bookmarkShortcutBusy or m.bookmarksService = invalid or m.top.content = invalid or not m.top.content.HasField("videoId")
+        return
+    end if
+    videoId = ValidString(m.top.content.videoId)
+    if videoId = ""
+        return
+    end if
+    ' Use the already-synchronized state here. Searching/mutating the service tree again during an OK event
+    ' can re-enter its content-change observer while the player is routing the same remote press.
+    m.bookmarkShortcutBusy = true
+    if m.bookmarked
+        m.bookmarksService@.RemoveBookmark(videoId)
+        m.bookmarked = false
+    else
+        m.bookmarksService@.AddVideoBookmark(videoId, Tr(Locale.Feed.Videos))
+        m.bookmarked = true
+    end if
+    m.bookmarkShortcutBusy = false
+    m.buttonRow.bookmarked = m.bookmarked
+    SyncFocus()
+    ArmAutoHide()
+end function
+
+function SyncBookmarkShortcut() as void
+    if m.bookmarkShortcutBusy
+        return
+    end if
+    if m.bookmarksService = invalid or m.top.content = invalid or not m.top.content.HasField("videoId")
+        m.buttonRow.bookmarkAvailable = false
+        return
+    end if
+    videoId = ValidString(m.top.content.videoId)
+    m.buttonRow.bookmarkAvailable = videoId <> ""
+    if m.buttonRow.bookmarkAvailable
+        m.bookmarked = m.bookmarksService.content.findNode(videoId) <> invalid
+        m.buttonRow.bookmarked = m.bookmarked
+    end if
 end function
 
 function SyncSpeedButton() as void
@@ -712,7 +825,11 @@ function SyncSpeedButton() as void
         if rate <= 0
             rate = 1.0
         end if
-        speedText = Tr(Locale.VideoPlayer.SpeedValue).Replace("%1", Str(rate).Trim() + "×")
+        rateText = Str(rate).Trim()
+        if rate = Int(rate)
+            rateText = Str(Int(rate)).Trim()
+        end if
+        speedText = rateText + "x"
     end if
     m.buttonRow.speedText = speedText
 end function
@@ -1531,6 +1648,8 @@ function StartVideoContentJob(videoContentNode as object)
         m.top.playbackSpeed = 1.0
     end if
     SetVideoChannel("", "")
+    SyncCaptionShortcut()
+    SyncBookmarkShortcut()
     SetDescription("")
     m.commentsPanel.visible = false
     m.buttonRow.hasComments = false
@@ -1541,6 +1660,7 @@ function StartVideoContentJob(videoContentNode as object)
     end if
 
     m.top.content = videoContentNode
+    SyncBookmarkShortcut()
     m.top.content.ObserveField("title", FuncName(OnContentMetaChange))
     m.top.content.ObserveField("secondaryTitle", FuncName(OnContentMetaChange))
     UpdateOverlayMeta()
