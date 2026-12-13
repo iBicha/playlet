@@ -973,8 +973,12 @@
         <translation>No related videos available</translation>
     </message>
     <message>
-        <source>OK: toggle replies • Right: read full comment</source>
-        <translation>OK: toggle replies • Right: read full comment</translation>
+        <source>OK: read full text</source>
+        <translation>OK: read full text</translation>
+    </message>
+    <message>
+        <source>OK: read full text • Right: toggle replies</source>
+        <translation>OK: read full text • Right: toggle replies</translation>
     </message>
     <message>
         <source>Comments</source>
