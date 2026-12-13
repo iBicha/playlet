@@ -1,5 +1,7 @@
+import "pkg:/components/Services/Innertube/NextEndpoint.bs"
 import "pkg:/components/VideoPlayerDev/Comments/CommentsEndpoint.bs"
 import "pkg:/source/services/HttpClient.bs"
+import "pkg:/source/utils/Logging.bs"
 import "pkg:/source/utils/ObjectUtils.bs"
 import "pkg:/source/utils/Types.bs"
 
@@ -15,16 +17,7 @@ function ExecuteJob() as void
         end if
     else
         if token = ""
-            watch = Innertube.CreateNextRequest({ videoId: input.videoId }).Cancellation(m.top.cancellation).Await()
-            if not watch.IsSuccess()
-                JobError(watch.ErrorMessage())
-                return
-            end if
-            token = VideoComments.FindInitialToken(watch.Json())
-            if token = ""
-                JobSuccessData({ comments: [], continuation: "" })
-                return
-            end if
+            token = VideoComments.InitialToken(input.videoId)
         end if
         request = Innertube.CreateNextRequest({ continuation: token })
     end if
@@ -37,7 +30,13 @@ function ExecuteJob() as void
     else if input.instance <> ""
         JobSuccessData(ParseInvidiousComments(response.Json(), input.replies))
     else
-        JobSuccessData(VideoComments.ParsePage(response.Json(), input.replies))
+        page = VideoComments.ParsePage(response.Json(), input.replies)
+        LogInfo("Comments response: videoId=", input.videoId, " replies=", input.replies, " threads=", page.threadCount, " mutations=", page.mutationCount, " decoded=", page.comments.Count())
+        if page.comments.Count() = 0 and page.threadCount > 0
+            JobError("Comment response contained entries that could not be read")
+        else
+            JobSuccessData(page)
+        end if
     end if
 end function
 

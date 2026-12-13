@@ -1,25 +1,18 @@
-import "pkg:/components/Services/Innertube/NextEndpoint.bs"
+import "pkg:/components/Services/Innertube/protos/params.proto.gen.bs"
 import "pkg:/source/utils/ObjectUtils.bs"
 import "pkg:/source/utils/Types.bs"
 
 namespace VideoComments
 
-    function FindInitialToken(payload as object) as string
-        results = ObjectUtils.Dig(payload, ["contents", "twoColumnWatchNextResults", "results", "results", "contents"])
-        for each item in ValidArray(results)
-            section = ObjectUtils.Dig(item, ["itemSectionRenderer"])
-            if not IsAssociativeArray(section)
-                continue for
-            end if
-            if section.sectionIdentifier <> "comment-item-section" and section.targetId <> "comments-section"
-                continue for
-            end if
-            token = FindContinuation(section.contents)
-            if token <> ""
-                return token
-            end if
-        end for
-        return ""
+    function InitialToken(videoId as string) as string
+        return Protobuf.Generated.misc.encodeCommentsSectionParams({
+            context: { video_id: videoId }
+            section: 6
+            params: {
+                options: { video_id: videoId, comment_type: 2 }
+                target: "comments-section"
+            }
+        })
     end function
 
     function FindContinuation(items as object) as string
@@ -44,11 +37,19 @@ namespace VideoComments
             key = ValidString(ObjectUtils.Dig(entity, ["key"]))
             if key <> ""
                 entities[key] = entity
+                id = ValidString(ObjectUtils.Dig(entity, ["properties", "commentId"]))
+                if id <> ""
+                    entities[id] = entity
+                end if
             end if
         end for
 
-        page = { comments: [], continuation: "" }
-        for each endpoint in ValidArray(ObjectUtils.Dig(payload, ["onResponseReceivedEndpoints"]))
+        page = { comments: [], continuation: "", threadCount: 0, mutationCount: ValidArray(mutations).Count() }
+        endpoints = ValidArray(ObjectUtils.Dig(payload, ["onResponseReceivedEndpoints"]))
+        if endpoints.Count() = 0
+            endpoints = ValidArray(ObjectUtils.Dig(payload, ["onResponseReceivedActions"]))
+        end if
+        for each endpoint in endpoints
             section = ObjectUtils.Dig(endpoint, ["reloadContinuationItemsCommand"])
             if section = invalid
                 section = ObjectUtils.Dig(endpoint, ["appendContinuationItemsAction"])
@@ -60,18 +61,24 @@ namespace VideoComments
                 if replies and view = invalid
                     view = ObjectUtils.Dig(item, ["commentViewModel"])
                 end if
+                if view <> invalid
+                    page.threadCount += 1
+                end if
                 nestedView = ObjectUtils.Dig(view, ["commentViewModel"])
                 if IsAssociativeArray(nestedView)
                     view = nestedView
                 end if
                 key = ValidString(ObjectUtils.Dig(view, ["commentKey"]))
+                id = ValidString(ObjectUtils.Dig(view, ["commentId"]))
                 if key = "" or not entities.DoesExist(key)
+                    ' Some replies refer to the comment ID rather than the mutation key.
+                    key = id
+                end if
+                entity = entities[key]
+                if entity = invalid
                     continue for
                 end if
-
-                entity = entities[key]
                 body = ValidString(ObjectUtils.Dig(entity, ["properties", "content", "content"]))
-                id = ValidString(ObjectUtils.Dig(view, ["commentId"]))
                 if id = ""
                     id = ValidString(ObjectUtils.Dig(entity, ["properties", "commentId"]))
                 end if
