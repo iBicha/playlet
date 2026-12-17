@@ -22,6 +22,7 @@ end function
 function TestSetup() as void
     Tests.SetUpLoggingGlobals()
 
+    m.top.findNode("chapterPanel").visible = false
     Initialize() ' the real coordinator init body (m.transport, findNode children, timer observers, getHttpAgent)
 
     ' count ButtonRow nudge pulses (the field is a sticky alwaysNotify boolean, so the count — not the value —
@@ -73,13 +74,14 @@ function TestSetup() as void
     ' nudge counter above — stacked observers fire a handler once per prior TestSetup on every write,
     ' and OnPosition's latency learning reads two identical fires as a CONFIRMED min-gap, poisoning
     ' LiveEdgeMs for any live test that runs after another test in the suite.
-    for each deviceField in ["state", "position", "duration", "close", "thumbnailTiles", "control", "setSeek", "bufferingStatus", "playStartInfo", "streamingSegment"]
+    for each deviceField in ["state", "position", "duration", "close", "thumbnailTiles", "control", "setSeek", "bufferingStatus", "playStartInfo", "streamingSegment", "playbackSpeed"]
         m.top.unobserveField(deviceField)
     end for
 
     ' The mock node is shared across tests and `duration` is not alwaysNotify, so a leftover duration=100
     ' swallows the next test's identical write and OnDuration never fires. Reset with the observers off.
     m.top.state = VideoState.None
+    m.top.playbackSpeed = 1.0
     m.top.control = VideoControl.None
     m.top.position = 0
     m.top.duration = 0
@@ -96,6 +98,11 @@ function TestSetup() as void
     ' the children survive across tests too: clear what a previous test's transport or live content left.
     m.transportTimer.control = "none"
     m.trickPlayBar.isLive = false
+    SetDescription("")
+    m.speedPanel.visible = false
+    SyncSpeedButton()
+    SetRelatedVideos([], "")
+    SetChapters([])
 end function
 
 function OnTestNudge() as void
@@ -336,4 +343,22 @@ function OnTestQueueClose() as void
     if m.videoQueue.closePlayer
         m.top.close = true
     end if
+end function
+
+function TestSetChapters(chapters as object) as void
+    SetChapters(chapters)
+end function
+
+function TestSetDescription(description as string, channelId = "" as string) as void
+    SetVideoChannel(channelId, "Example channel")
+    SetDescription(description)
+end function
+
+function TestSetRelatedVideos(items as object, currentId as string) as void
+    SetRelatedVideos(items, currentId)
+end function
+
+function TestEnableSpeed() as void
+    m.speedVideoReady = true
+    SyncSpeedButton()
 end function

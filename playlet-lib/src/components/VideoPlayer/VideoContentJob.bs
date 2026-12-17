@@ -3,6 +3,7 @@ import "pkg:/components/Dialog/DialogUtils.bs"
 import "pkg:/components/Services/Innertube/InnertubeService.bs"
 import "pkg:/components/Services/Invidious/InvidiousService.bs"
 import "pkg:/source/utils/CancellationUtils.bs"
+import "pkg:/source/utils/ChapterMarkers.bs"
 import "pkg:/source/utils/Locale.bs"
 import "pkg:/source/utils/MessagePortUtils.bs"
 
@@ -129,6 +130,10 @@ function ExecuteJob() as void
         contentNode.addFields({ metadata: metadata, videoLoadId: videoLoadId })
         JobError(metadata.error)
         return
+    end if
+
+    if not metadata.liveNow and ValidArray(metadata.chapters).Count() < 2
+        metadata["chapters"] = ChapterMarkers.FromDescription(metadata.description, ValidInt(metadata.lengthSeconds) * 1000)
     end if
 
     streamSource = SelectStreamSource(metadata)

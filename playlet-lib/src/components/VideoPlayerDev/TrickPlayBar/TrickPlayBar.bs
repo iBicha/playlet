@@ -19,6 +19,7 @@ function Init()
     m.remainingLabel = m.top.findNode("remainingLabel")
     m.bullet = m.top.findNode("bullet")
     m.liveLabel = m.top.findNode("liveLabel")
+    m.chapterMarkers = m.top.findNode("chapterMarkers")
 
     ' translated once: code-assigned strings don't get the automatic XML lookup.
     m.rewindLiveText = Tr(Locale.VideoPlayer.RewindLiveTv)
@@ -28,6 +29,9 @@ function Init()
 
     for each field in ["transportMode", "positionMs", "durationMs", "cursorMs", "isLive", "liveOffsetMs", "liveFloorMs", "atLiveEdge", "forceLiveBadge"]
         m.top.ObserveField(field, FuncName(Repaint))
+    end for
+    for each field in ["chapters", "durationMs", "isLive"]
+        m.top.ObserveField(field, FuncName(RenderChapterMarkers))
     end for
     m.top.ObserveField("focused", FuncName(OnFocusChange))
     m.top.ObserveField("glyph", FuncName(OnGlyph))
@@ -152,6 +156,39 @@ function OnFocusChange() as void
     m.playheadFocusScale.reverse = not m.top.focused
     m.playheadFocus.control = "stop"
     m.playheadFocus.control = "start"
+end function
+
+function RenderChapterMarkers() as void
+    childCount = m.chapterMarkers.GetChildCount()
+    if childCount > 0
+        m.chapterMarkers.RemoveChildrenIndex(childCount, 0)
+    end if
+    chapters = m.top.chapters
+    durationMs = m.top.durationMs
+    if m.top.isLive or not IsArray(chapters) or chapters.Count() < 2 or durationMs <= 0
+        return
+    end if
+
+    for i = 0 to chapters.Count() - 1
+        chapter = chapters[i]
+        if not IsAssociativeArray(chapter)
+            continue for
+        end if
+        startMs = ValidInt(chapter.startMs)
+        ' The first chapter starts at the track edge and does not need a divider.
+        if startMs <= 0 or startMs >= durationMs
+            continue for
+        end if
+        x = (startMs / (durationMs * 1.0)) * 1144
+        marker = CreateObject("roSGNode", "Rectangle")
+        marker.id = "chapterMarker" + i.ToStr()
+        marker.width = 2
+        marker.height = 12
+        marker.color = "#EBEBEBFF"
+        marker.opacity = 0.72
+        marker.translation = [x - 1, 0]
+        m.chapterMarkers.AppendChild(marker)
+    end for
 end function
 
 function OnGlyph() as void

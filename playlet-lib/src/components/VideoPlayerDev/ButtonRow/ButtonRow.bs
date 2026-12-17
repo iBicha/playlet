@@ -1,3 +1,4 @@
+import "pkg:/components/VideoPlayerDev/PlayerCoordinatorLogic.bs"
 import "pkg:/components/VideoPlayerDev/TransportController.bs"
 import "pkg:/source/utils/Types.bs"
 
@@ -12,14 +13,29 @@ function Init()
     ' Focus order MUST match PlayerCoordinatorLogic.PlayerButton (playPause=0, minimize=1).
     m.buttons = [
         m.top.findNode("PlayPauseButton")
-        m.top.findNode("MinimizeButton")
     ]
+    m.descriptionHeading = m.top.findNode("DescriptionHeading")
+    m.descriptionButton = m.top.findNode("DescriptionButton")
+    m.descriptionLabel = m.top.findNode("DescriptionButtonLabel")
+    m.focusLabel = m.top.findNode("ControlFocusLabel")
     m.centerCluster = m.top.findNode("CenterCluster")
     m.rightCluster = m.top.findNode("RightCluster")
+    m.chaptersButton = m.top.findNode("ChaptersButton")
+    m.commentsButton = m.top.findNode("CommentsButton")
+    m.top.ObserveField("hasChapters", FuncName(LayoutClusters))
+    m.speedButton = m.top.findNode("SpeedButton")
+    m.speedLabel = m.top.findNode("SpeedButtonLabel")
+    m.captionsButton = m.top.findNode("CaptionsButton")
+    m.captionsLabel = m.top.findNode("CaptionsButtonLabel")
+    m.bookmarkButton = m.top.findNode("BookmarkButton")
+    m.minimizeButton = m.top.findNode("MinimizeButton")
+    m.top.ObserveField("hasComments", FuncName(LayoutClusters))
+    m.top.ObserveField("speedText", FuncName(LayoutClusters))
+    m.top.ObserveField("bookmarkAvailable", FuncName(LayoutClusters))
+    m.top.ObserveField("captionsAvailable", FuncName(LayoutClusters))
     LayoutClusters()
-    m.top.buttonCount = m.buttons.Count() ' coordinator reads this to clamp focus
 
-    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing"]
+    for each field in ["transportMode", "rowFocused", "focusedIndex", "playing", "descriptionPreview", "captionsEnabled", "bookmarkAvailable", "bookmarked"]
         m.top.ObserveField(field, FuncName(Repaint))
     end for
     m.top.ObserveField("nudge", FuncName(OnNudge))
@@ -28,6 +44,9 @@ end function
 
 ' Forward the nudge to the focused button (an out-of-range focusedIndex indexes to invalid -> no-op).
 function OnNudge() as void
+    if m.top.focusedIndex = PlayerCoordinatorLogic.PlayerButton.Description
+        return
+    end if
     button = m.buttons[m.top.focusedIndex]
     if button <> invalid
         button.nudge = true
@@ -38,14 +57,46 @@ end function
 ' button auto-positions without hardcoded offsets.
 function LayoutClusters() as void
     LayoutButtons(m.centerCluster)
-    LayoutButtons(m.rightCluster)
     m.centerCluster.translation = [SCREEN_CENTER_X - ClusterWidth(m.centerCluster) / 2, ROW_Y]
-    m.rightCluster.translation = [TRACKBAR_RIGHT_X - ClusterWidth(m.rightCluster), ROW_Y]
+    m.chaptersButton.visible = m.top.hasChapters
+    buttonCount = m.buttons.Count()
+    if m.top.hasChapters
+        buttonCount += 1
+    end if
+    m.commentsButton.visible = m.top.hasComments
+    if m.top.hasComments
+        buttonCount += 1
+    end if
+    m.speedLabel.text = m.top.speedText
+    m.speedButton.visible = m.top.speedText <> ""
+    if m.speedButton.visible
+        buttonCount += 1
+    end if
+    m.captionsButton.visible = m.top.captionsAvailable
+    if m.captionsButton.visible
+        buttonCount += 1
+    end if
+    m.bookmarkButton.visible = m.top.bookmarkAvailable
+    if m.bookmarkButton.visible
+        buttonCount += 1
+    end if
+    buttonCount += 1 ' Minimize is always the final focusable control.
+    LayoutButtons(m.rightCluster)
+    rightWidth = ClusterWidth(m.rightCluster)
+    m.rightCluster.translation = [TRACKBAR_RIGHT_X - rightWidth, ROW_Y]
+    m.top.buttonCount = buttonCount
+    Repaint()
 end function
 
 function LayoutButtons(cluster as object) as void
+    x = 0
     for i = 0 to cluster.getChildCount() - 1
-        cluster.getChild(i).translation = [i * (BUTTON_WIDTH + BUTTON_SPACING), 0]
+        button = cluster.getChild(i)
+        if not button.visible
+            continue for
+        end if
+        button.translation = [x, 0]
+        x += ButtonWidth(button) + BUTTON_SPACING
     end for
 end function
 
@@ -54,17 +105,148 @@ function ClusterWidth(cluster as object) as integer
     if n <= 0
         return 0
     end if
-    return n * BUTTON_WIDTH + (n - 1) * BUTTON_SPACING
+    width = 0
+    visibleCount = 0
+    for i = 0 to n - 1
+        button = cluster.getChild(i)
+        if not button.visible
+            continue for
+        end if
+        if visibleCount > 0
+            width += BUTTON_SPACING
+        end if
+        width += ButtonWidth(button)
+        visibleCount += 1
+    end for
+    return width
+end function
+
+function ButtonWidth(button as object) as integer
+    if button.hasField("width") and button.width > 0
+        return button.width
+    end if
+    return BUTTON_WIDTH
 end function
 
 function Repaint() as void
     ' Hide the row while a transport is active so it's out of the way during seeking. Chrome show/hide
     ' fades the parent group, so visible=true with a hidden parent stays unpainted.
     m.top.visible = (m.top.transportMode = TransportController.Mode.Idle)
+    m.focusLabel.visible = m.top.rowFocused
+    if m.top.rowFocused
+        m.focusLabel.text = FocusLabelFor(m.top.focusedIndex)
+    end if
+
+    m.descriptionButton.visible = m.top.descriptionPreview <> ""
+    m.descriptionHeading.visible = m.descriptionButton.visible
+    m.descriptionLabel.text = m.top.descriptionPreview
+    descriptionFocused = m.top.rowFocused and m.top.focusedIndex = PlayerCoordinatorLogic.PlayerButton.Description
+    if descriptionFocused
+        m.descriptionButton.color = &hDDDDDDFF
+        m.descriptionLabel.color = &h262626FF
+    else
+        m.descriptionButton.color = &h3C3C3CFF
+        m.descriptionLabel.color = &hDDDDDDFF
+    end if
 
     m.buttons[0].toggleState = not m.top.playing ' toggleState false = play icon, true = pause icon
 
     for i = 0 to m.buttons.Count() - 1
         m.buttons[i].focused = m.top.rowFocused and i = m.top.focusedIndex
     end for
+    if m.top.hasChapters and m.top.rowFocused and m.top.focusedIndex = ChaptersIndex()
+        m.chaptersButton.focused = true
+    else
+        m.chaptersButton.focused = false
+    end if
+    if m.top.hasComments and m.top.rowFocused and m.top.focusedIndex = CommentsIndex()
+        m.commentsButton.focused = true
+    else
+        m.commentsButton.focused = false
+    end if
+    if m.speedButton.visible and m.top.rowFocused and m.top.focusedIndex = SpeedIndex()
+        m.speedButton.color = &hDDDDDDFF
+        m.speedLabel.color = &h262626FF
+    else
+        m.speedButton.color = &h3C3C3CFF
+        m.speedLabel.color = &hDDDDDDFF
+    end if
+    if m.top.rowFocused and m.top.focusedIndex = CaptionsIndex()
+        m.captionsButton.color = &hDDDDDDFF
+        m.captionsLabel.color = &h262626FF
+    else
+        m.captionsButton.color = &h3C3C3CFF
+        m.captionsLabel.color = &hDDDDDDFF
+    end if
+    if m.top.rowFocused and m.top.focusedIndex = BookmarkIndex()
+        m.bookmarkButton.focused = true
+    else
+        m.bookmarkButton.focused = false
+    end if
+    m.minimizeButton.focused = m.top.rowFocused and m.top.focusedIndex = MinimizeIndex()
+end function
+
+function FocusLabelFor(index as integer) as string
+    if m.top.hasChapters and index = ChaptersIndex()
+        return "Chapters"
+    end if
+    if m.top.hasComments and index = CommentsIndex()
+        return "Comments"
+    end if
+    if m.top.speedText <> "" and index = SpeedIndex()
+        return "Speed"
+    end if
+    if m.top.captionsAvailable and index = CaptionsIndex()
+        if m.top.captionsEnabled
+            return "Captions: On"
+        end if
+        return "Captions: Off"
+    end if
+    if index = BookmarkIndex()
+        if m.top.bookmarked
+            return "Remove bookmark"
+        end if
+        return "Bookmark"
+    end if
+    return ""
+end function
+
+function CommentsIndex() as integer
+    return m.buttons.Count()
+end function
+
+function SpeedIndex() as integer
+    index = CaptionsIndex()
+    if m.top.captionsAvailable
+        index += 1
+    end if
+    return index
+end function
+
+function CaptionsIndex() as integer
+    index = BookmarkIndex()
+    if m.top.bookmarkAvailable
+        index += 1
+    end if
+    return index
+end function
+
+function BookmarkIndex() as integer
+    index = ChaptersIndex()
+    if m.top.hasChapters
+        index += 1
+    end if
+    return index
+end function
+
+function MinimizeIndex() as integer
+    return m.top.buttonCount - 1
+end function
+
+function ChaptersIndex() as integer
+    index = CommentsIndex()
+    if m.top.hasComments
+        index += 1
+    end if
+    return index
 end function

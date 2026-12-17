@@ -1,0 +1,62 @@
+import "pkg:/components/Services/Innertube/NextEndpoint.bs"
+import "pkg:/source/tests/LoggingGlobals.bs"
+
+namespace Tests
+
+    @suite
+    class WatchDescriptionTests extends Rooibos.BaseTestSuite
+        @describe("watch description fallback")
+
+        @it("reads the description panel even without a player overlay")
+        function _()
+            Tests.SetUpLoggingGlobals()
+            description = "First paragraph" + Chr(10) + "Second paragraph"
+            payload = {
+                engagementPanels: [{
+                    engagementPanelSectionListRenderer: {
+                        content: {
+                            structuredDescriptionContentRenderer: {
+                                items: [{
+                                    expandableVideoDescriptionBodyRenderer: {
+                                        attributedDescriptionBodyText: { content: description }
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }]
+            }
+            parsed = Innertube.ParseInnertubeNextResponse(payload, {}, invalid)
+            m.assertEqual(parsed.description, description)
+            parsed = Innertube.ParseInnertubeNextResponse(payload, { description: "Existing" }, invalid)
+            m.assertEqual(parsed.description, "Existing")
+        end function
+
+        @describe("watch recommendations")
+        @it("reads the watch-page related list without an end-screen overlay")
+        function _()
+            Tests.SetUpLoggingGlobals()
+            payload = {
+                contents: {
+                    twoColumnWatchNextResults: {
+                        secondaryResults: {
+                            secondaryResults: {
+                                results: [{
+                                    compactVideoRenderer: {
+                                        videoId: "aqz-KE-bpKQ"
+                                        title: { simpleText: "Related example" }
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }
+            }
+            parsed = Innertube.ParseInnertubeNextResponse(payload, {}, invalid)
+            m.assertEqual(parsed.relatedVideos[0].title, "Related example")
+            m.assertInvalid(parsed.recommendedVideos)
+        end function
+
+    end class
+
+end namespace

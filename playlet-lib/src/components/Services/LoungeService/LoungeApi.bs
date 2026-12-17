@@ -5,6 +5,7 @@ import "pkg:/components/Services/LoungeService/LoungeMessages.bs"
 import "pkg:/components/Services/LoungeService/LoungeScreenSecret.bs"
 import "pkg:/components/Services/LoungeService/LoungeVideoQueue.bs"
 import "pkg:/components/Services/LoungeService/Notifications/DeviceConnectedNotificationUtils.bs"
+import "pkg:/components/VideoPlayer/VideoPlaybackSpeed.bs"
 import "pkg:/source/services/HttpClient.bs"
 import "pkg:/source/utils/Logging.bs"
 import "pkg:/source/utils/RegistryUtils.bs"
@@ -461,30 +462,9 @@ class LoungeApi
             return
         end if
 
-        currentSpeed = ValidFloat(player.playbackSpeed)
-
-        if Abs(currentSpeed - speed) < 0.001
-            LogDebug("Playback speed is already close to the requested speed. current:", currentSpeed, "requested:", speed)
-            return
+        if VideoPlaybackSpeed.Apply(player, speed)
+            messagesToSend.Push(LoungeMessages.OnPlaybackSpeedChanged(speed, true))
         end if
-
-        LogInfo("Setting playback speed to:", speed)
-
-        ' Usually playbackSpeed doesn't get applied without pausing and resuming.
-        didPause = false
-        state = player.state
-        if state = "playing"
-            player.control = "pause"
-            didPause = true
-        end if
-
-        player.playbackSpeed = speed
-
-        if didPause
-            player.control = "resume"
-        end if
-
-        messagesToSend.Push(LoungeMessages.OnPlaybackSpeedChanged(speed, true))
     end function
 
     function HandleGetPlaybackSpeed(_commandId as integer, _commandType as string, _commandArgs as object, messagesToSend as object) as void
