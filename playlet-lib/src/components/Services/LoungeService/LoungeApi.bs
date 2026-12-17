@@ -2,6 +2,7 @@ import "pkg:/components/Services/Invidious/InvidiousToContentNode.bs"
 import "pkg:/components/Services/LoungeService/LoungeBackchannel.bs"
 import "pkg:/components/Services/LoungeService/LoungeConstants.bs"
 import "pkg:/components/Services/LoungeService/LoungeMessages.bs"
+import "pkg:/components/Services/LoungeService/LoungeScreenSecret.bs"
 import "pkg:/components/Services/LoungeService/LoungeVideoQueue.bs"
 import "pkg:/components/Services/LoungeService/Notifications/DeviceConnectedNotificationUtils.bs"
 import "pkg:/source/services/HttpClient.bs"
@@ -17,6 +18,8 @@ const COMMAND_HANDLER_PREFIX = "_Handle_"
 ' if the last notification was more than 30 minutes ago.
 const CONNECT_NOTIFICATION_MIN_INTERVAL_SECONDS = 1800
 
+const LOUNGE_DATA_VERSION = 2
+
 class LoungeApi
 
     public loungeServiceNode
@@ -27,6 +30,7 @@ class LoungeApi
     public deviceId
     public deviceName
     public screenId
+    public screenIdSecret
     public screenName
     public loungeToken
     public sessionId
@@ -109,27 +113,31 @@ class LoungeApi
         return StrI(rnd1%, 36) + StrI(Abs(rnd2xor&), 36)
     end function
 
-    function GetScreenId() as dynamic
+    function EnsureScreen() as boolean
         if not StringUtils.IsNullOrEmpty(m.screenId)
-            return m.screenId
+            return true
         end if
 
         request = HttpClient.Get("https://www.youtube.com/api/lounge/pairing/generate_screen_id")
+        request.QueryParam("enable_screen_id_secret_generation", "true")
 
         response = request.Await()
         if not response.IsSuccess()
-            LogError(`Failed to get lounge screen ID\n${response.ErrorMessage()}`)
-            return invalid
+            LogError(`Failed to get lounge screen\n${response.ErrorMessage()}`)
+            return false
         end if
 
-        id = response.Text()
-        if StringUtils.IsNullOrEmpty(id)
-            LogError("Failed to get lounge screen ID: empty response")
-            return invalid
+        screen = ValidAssociativeArray(response.Json())
+        screenId = ValidString(screen.screenId)
+        screenIdSecret = ValidString(screen.screenIdSecret)
+        if screenId = "" or screenIdSecret = ""
+            LogError(`Failed to get lounge screen: invalid response\nBody: ${response.Text()}`)
+            return false
         end if
 
-        m.screenId = id
-        return id
+        m.screenId = screenId
+        m.screenIdSecret = screenIdSecret
+        return true
     end function
 
     function GetToken() as dynamic
@@ -161,7 +169,7 @@ class LoungeApi
     end function
 
     private function BindQueryParams(loungeData as object) as object
-        return {
+        queryParams = {
             "device": "LOUNGE_SCREEN"
             "theme": "cl"
             "capabilities": "vsp"
@@ -175,6 +183,8 @@ class LoungeApi
             "loungeIdToken": loungeData.loungeToken
             "zx": m.Zx()
         }
+        queryParams.Append(LoungeScreenSecret.BindParams(loungeData.screenIdSecret))
+        return queryParams
     end function
 
     function GetSessionData() as boolean
@@ -585,12 +595,15 @@ class LoungeApi
         end if
     end function
 
+    private function SavedLoungeDataFields() as object
+        return ["screenName", "deviceId", "screenIdSecret", "loungeToken", "sessionId", "gSessionId"]
+    end function
+
     function SaveCurrentLoungeData() as void
         loungeData = {
-            "__version": 1
+            "__version": LOUNGE_DATA_VERSION
         }
-        fields = ["screenName", "deviceId", "loungeToken", "sessionId", "gSessionId"]
-        for each field in fields
+        for each field in m.SavedLoungeDataFields()
             if StringUtils.IsNullOrEmpty(m[field])
                 LogWarn("Lounge data will not be saved. missing field:", field)
                 return
@@ -617,13 +630,12 @@ class LoungeApi
             return
         end if
 
-        if ValidInt(loungeData.__version) <> 1
+        if ValidInt(loungeData.__version) <> LOUNGE_DATA_VERSION
             LogWarn("Can't disconnect from lounge. Unknown version:", loungeData.__version)
             return
         end if
 
-        fields = ["screenName", "deviceId", "loungeToken", "sessionId", "gSessionId"]
-        for each field in fields
+        for each field in m.SavedLoungeDataFields()
             if StringUtils.IsNullOrEmpty(loungeData[field])
                 LogWarn("Can't disconnect from lounge. Missing field:", field)
                 return

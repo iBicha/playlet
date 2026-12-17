@@ -1,3 +1,4 @@
+import "pkg:/components/Services/LoungeService/LoungeScreenSecret.bs"
 import "pkg:/components/Web/WebServer/Http/HttpRouter.bs"
 import "pkg:/source/services/HttpClient.bs"
 import "pkg:/source/services/XmlObject.bs"
@@ -81,17 +82,23 @@ namespace Http
                 end if
             end if
 
-            req = HttpClient.Post("https://www.youtube.com/api/lounge/pairing/register_pairing_code")
-            req.FormBody({
+            screenId = m.loungeService.screenId
+            form = {
                 "pairing_code": pairingCode
-                "screen_id": m.loungeService.screenId
+                "screen_id": screenId
                 "screen_name": m.deviceName
                 "device_id": m.deviceId
-            })
+                "access_duration_ms": "-1"
+            }
+            form.Append(LoungeScreenSecret.PairingParams(screenId, m.loungeService.screenIdSecret))
+
+            req = HttpClient.Post("https://www.youtube.com/api/lounge/pairing/register_pairing_code")
+            req.FormBody(form)
 
             res = req.Await()
 
             if not res.IsSuccess()
+                LogError(`Failed to register lounge pairing code\n${res.ErrorMessage()}`)
                 response.Default(500, "Internal Server Error")
                 return true
             end if
